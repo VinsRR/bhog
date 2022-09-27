@@ -19,15 +19,15 @@ class Transitions(object):
 		assert max_order >= 0, "max_order has to be positive"
 		self._K = max_order
 	
-		self.constraint = constraint_for_safety
-		assert isinstance(self.constraint, _Constraint) or (self.constraint is None), "constraint has to be an instance of `Constraint` class or None"
+		self._constraint = constraint_for_safety
+		assert isinstance(self._constraint, _Constraint) or (self._constraint is None), "constraint has to be an instance of `Constraint` class or None"
 
 		self._transitions = {k:_defaultdict(_Counter) for k in range(max_order+1)}
 	
 	def check_constraint(self, history, future):
-		if self.constraint is not None:
+		if self._constraint is not None:
 			assert self._constraint.check(history, future), "Constraint not satisfied. " + str(history) + " " + str(future)
-			assert len(history) == self._k, "History should have length k.\nHistory: {};\nk: {}".format(history, self._k)
+			assert len(history) <= self._K, "Length of history should be at most k.\nHistory: {};\nk: {}".format(history, self._K)
 
 	def _add_transition(self, history, future, number_of_instances = 1):
 		"""
@@ -166,14 +166,14 @@ class TransitionsEMS(object):
 		assert max_order >= 0, "max_order has to be positive"
 		self._K = max_order
 	
-		self.constraint = constraint_for_safety
-		assert isinstance(self.constraint, _Constraint) or (self.constraint is None), "constraint has to be an instance of `Constraint` class or None"
+		self._constraint = constraint_for_safety
+		assert isinstance(self._constraint, _Constraint) or (self._constraint is None), "constraint has to be an instance of `Constraint` class or None"
 
 		self._start_transitions = {k:_defaultdict(_Counter) for k in range(max_order)}
 		self._stationary_transitions = {k:_defaultdict(_Counter) for k in range(max_order+1)}
 	
 	def check_constraint(self, history, future):
-		if self.constraint is not None:
+		if self._constraint is not None:
 			assert self._constraint.check(history, future), "Constraint not satisfied. " + str(history) + " " + str(future)
 			assert len(history) == self._k, "History should have length k.\nHistory: {};\nk: {}".format(history, self._k)
 

@@ -120,8 +120,12 @@ class Constraint():
 		return paths
 
 
-	def iterate_possible_histories(self,length):
-		return self.all_paths_of_length(length) 
+	def iterate_possible_histories(self,order):
+		if order == 1:
+			return {(v,) for v in self._nodes}
+		# if order == 2:
+		# 	return self._edges
+		return self.all_paths_of_length(order-1) 
 	
 	def adjacency_matrix(self, order, node_to_index= None):
 		"""From row index to column index"""

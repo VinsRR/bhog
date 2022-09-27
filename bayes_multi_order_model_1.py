@@ -82,7 +82,7 @@ class BayesMultiOrderNetworkModel(object):
 		else:
 			transitions = _Transitions(max_order = self._max_order)
 		transitions.add_paths(paths)
-		return self.loglh_transitions(transitions)
+		return self._loglh_transitions(transitions)
 
 	def likelihood_paths(self, paths):
 		return _np.exp(self.loglh_paths(paths))
@@ -96,7 +96,7 @@ class BayesMultiOrderNetworkModel(object):
 		else:
 			transitions = _Transitions(max_order = self._max_order)
 		transitions.add_path(path)
-		return self.loglh_transitions(transitions)
+		return self._loglh_transitions(transitions)
 
 	def likelihood_path(self, path):
 		return _np.exp(self.loglh_path(path))
@@ -110,8 +110,8 @@ class BayesMultiOrderNetworkModel(object):
 	def _std_of_likelihood_transitions(self, transitions):
 		""" returns the standard deviation of the likelihood of transitions"""
 		double_transitions = _deepcopy(transitions).rescale_counters(2)
-		E_sq_p = _np.exp(self.loglh_transitions(double_transitions))
-		sq_E_p = _np.exp(self.loglh_transitions(transitions))**2
+		E_sq_p = _np.exp(self._loglh_transitions(double_transitions))
+		sq_E_p = _np.exp(self._loglh_transitions(transitions))**2
 		return _np.sqrt( E_sq_p - sq_E_p)
 
 	def _std_of_likelihood_single_transition(self, hist, future):
@@ -195,7 +195,7 @@ class BayesMultiOrderNetworkModel(object):
 
 	def _get_alpha(self, history, future):
 		assert len(history) <= self._max_order, "History {} too long. It can be at most {} long.".format(history, self._max_order)
-		n_path = self._evidence[len(history)][history][future]
+		n_path = self._evidence.get_transition_counter(history, future) 
 		alpha = self._alpha_0 + n_path
 		assert alpha >= 0, "Alpha should be non-negative"
 		return alpha
@@ -212,8 +212,6 @@ class BayesMultiOrderNetworkModel(object):
 		node_from = []
 		value = []
 		for hist in self._constraint.iterate_possible_histories(order):
-			if order == 1:
-				hist = (hist,)
 			for future in self._constraint.future_of(hist):
 				node_2 = (*hist[1:], future)
 				# update_maps
@@ -225,7 +223,6 @@ class BayesMultiOrderNetworkModel(object):
 					hon_node_to_index[node_2] = index
 					index_to_hon_node[index] = node_2
 					index += 1
-				#
 				node_from.append(hon_node_to_index[hist])
 				node_to.append(hon_node_to_index[node_2])
 				value.append(self._get_alpha(hist, future))
@@ -246,16 +243,9 @@ class BayesMultiOrderNetworkModel(object):
 		node_to = []
 		node_from = []
 		value = []
-		# for hist in self._evidence[order].iter_hist():
-		# for hist, futures in self._evidence[order]._constraint._successors.items(): #order doesn t change anything
-		# 	hist = (hist,)
+
 		for hist in self._constraint.iterate_possible_histories(order): # TODO: create iterate_possible_histories
-			if order == 1:
-				hist = (hist,)
 			for future in self._constraint.future_of(hist):
-				# if order ==1:
-				# 	node_2 = (future,)
-				# else:
 				node_2 = (*hist[1:], future)
 				# update_maps
 				if hon_node_to_index[hist] == -1:
@@ -270,8 +260,6 @@ class BayesMultiOrderNetworkModel(object):
 				node_from.append(hon_node_to_index[hist])
 				node_to.append(hon_node_to_index[node_2])
 				value.append( _np.exp(self._loglh_per_hist(hist, {future:1})) )
-		# print("node to index", hon_node_to_index)
-		# print("index to node", index_to_hon_node)
 		shape = (index, index)
 		T = _sparse.coo_matrix((value, (node_from, node_to)), shape=shape).tocsr()
 		return T, hon_node_to_index, index_to_hon_node
