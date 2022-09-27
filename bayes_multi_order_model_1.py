@@ -1,14 +1,13 @@
 import numpy as _np
-from collections import defaultdict 
+from collections import defaultdict as _defaultdict 
+from collections import Counter as _Counter 
 from copy import deepcopy as _deepcopy
 from scipy.special import loggamma as _log_gamma
-from scipy.special import gamma as _gamma
 from scipy.special import gammainc as _gammainc
 import scipy.sparse as _sparse
 
-from transition_counts import _k_Transitions
 from transition_counts import Transitions as _Transitions
-from constraint import Constraint_V2 as _Constraint
+from constraint import Constraint as _Constraint
 
 from functools import lru_cache as _lru_cache
 
@@ -33,36 +32,27 @@ class BayesMultiOrderNetworkModel(object):
 		in them. 
 
 	"""
-	def __init__(self, nodes, max_order, stationary = None, alpha_0 = 1, constraint = None):
-		if constraint is None:
-			constraint = _Constraint(nodes = nodes)
-		self._constraint = constraint
-		
+	def __init__(self, max_order, constraint, alpha_0 = 1, safe_mode = True):
 
+		self._constraint = constraint
 		# defines the max order that we care about
 		self._max_order = max_order
-
-		# defines at which transition we assume that the paths become stationary
-		if stationary is None:
-			self._stationary = float("inf")
-		else:
-			self._stationary = stationary 
 		
 		self._alpha_0 = alpha_0
-		self._nodes = nodes
-		self._evidence = {k:_k_Transitions(k=k, 
-											 nodes = nodes, 
-											 constraint = constraint
-											 )
-							for k in range(max_order+1)}
+		self.safe_mode = safe_mode
+		if safe_mode:
+			self._evidence = _Transitions(max_order,constraint_for_safety=constraint)
+		else:
+			self._evidence = _Transitions(max_order)
 
 	def observe_paths(self, paths):
 		"""
 			creates transitions from paths and injests them.
 		"""
-		transitions = _Transitions(nodes= self._nodes,
-								   max_order = self._max_order,
-								   constraint = self._constraint)
+		if self.safe_mode:
+			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+		else:
+			transitions = _Transitions(max_order = self._max_order)
 		transitions.add_paths(paths)
 		self.observe_transitions(transitions)
 
@@ -70,10 +60,10 @@ class BayesMultiOrderNetworkModel(object):
 		"""
 			creates transitions using this one path and injests them.
 		"""
-		transitions = _Transitions(nodes = self._nodes,
-								   max_order = self._max_order,
-								   stationary = self._stationary,
-								   constraint = self._constraint)
+		if self.safe_mode:
+			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+		else:
+			transitions = _Transitions(max_order = self._max_order)
 		transitions.add_path(path, number_of_instances = number_of_instances)
 		self.observe_transitions(transitions)
 	
@@ -81,25 +71,16 @@ class BayesMultiOrderNetworkModel(object):
 		"""
 			injests transitions by injesting each k_transition in it.
 		"""
-		for k in transitions.orders():
-			if k<=self._max_order:
-				self._observe_k_transitions(transitions.transitions_of_order(k))
-			else:
-				print("WARNING: Transition ignored because transition order is higher than max_order.")
-
-	def _observe_k_transitions(self,k_transitions):
-		"""
-			injests _k_transitions.
-		"""
-		assert isinstance(k_transitions, _k_Transitions)
-		self._evidence[k_transitions.get_k()] = self._evidence[k_transitions.get_k()] + k_transitions
+		self._evidence = self._evidence + transitions
 
 	def loglh_paths(self, paths):
 		"""
 			returns the expected loglikelihood of paths
 		"""
-		transitions = _Transitions(nodes= self._nodes,  max_order = self._max_order, 
-								  constraint = self._constraint)
+		if self.safe_mode:
+			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+		else:
+			transitions = _Transitions(max_order = self._max_order)
 		transitions.add_paths(paths)
 		return self.loglh_transitions(transitions)
 
@@ -110,28 +91,30 @@ class BayesMultiOrderNetworkModel(object):
 		"""
 			returns the expected loglikelihood of a path
 		"""
-		transitions = _Transitions(nodes= self._nodes,  max_order = self._max_order, 
-								  constraint = self._constraint)
+		if self.safe_mode:
+			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+		else:
+			transitions = _Transitions(max_order = self._max_order)
 		transitions.add_path(path)
 		return self.loglh_transitions(transitions)
 
 	def likelihood_path(self, path):
 		return _np.exp(self.loglh_path(path))
 
-	def loglh_transitions(self, transitions):
+	def _loglh_transitions(self, transitions):
 		""" returns the expected loglikelihood of transitions"""
 		k_transitions = [transitions.transitions_of_order(order) for order in transitions.iter_orders()]
 		log_L = map(self._loglh_k_transitions, k_transitions)
 		return float(sum(log_L))
 
-	def std_of_likelihood_transitions(self, transitions):
+	def _std_of_likelihood_transitions(self, transitions):
 		""" returns the standard deviation of the likelihood of transitions"""
 		double_transitions = _deepcopy(transitions).rescale_counters(2)
 		E_sq_p = _np.exp(self.loglh_transitions(double_transitions))
 		sq_E_p = _np.exp(self.loglh_transitions(transitions))**2
 		return _np.sqrt( E_sq_p - sq_E_p)
 
-	def std_of_likelihood_single_transition(self, hist, future):
+	def _std_of_likelihood_single_transition(self, hist, future):
 		E_sq_p = _np.exp(self._loglh_per_hist(hist,{future:2}))
 		sq_E_p = _np.exp(self._loglh_per_hist(hist,{future:1}))**2
 		return _np.sqrt( E_sq_p - sq_E_p)
@@ -143,12 +126,10 @@ class BayesMultiOrderNetworkModel(object):
 			whether each possible future is in the nodes, etc.
 			Do not use on its own, it's risky.
 		"""
-		assert k_transitions.get_k()<=self._max_order, "Order of transitions is larger than the maximum order."
-		
-		histories = k_transitions.get_histories()
-		observed_transitions_given_history = [k_transitions.get_transitions_given_hist(hist) for hist in histories]
-
-		log_L = map(self._loglh_per_hist, histories, observed_transitions_given_history)
+		# histories = k_transitions.keys()
+		# observed_transitions_given_history = [k_transitions[hist] for hist in histories]
+		# log_L = map(self._loglh_per_hist, histories, observed_transitions_given_history)
+		log_L = map(self._loglh_per_hist, k_transitions.keys(), k_transitions.values())
 		return float(sum(log_L))
 
 	def _loglh_per_hist(self, history, observed_transitions_given_history):
@@ -214,7 +195,7 @@ class BayesMultiOrderNetworkModel(object):
 
 	def _get_alpha(self, history, future):
 		assert len(history) <= self._max_order, "History {} too long. It can be at most {} long.".format(history, self._max_order)
-		n_path = self._evidence[len(history)].get_transition_counter(history, future)
+		n_path = self._evidence[len(history)][history][future]
 		alpha = self._alpha_0 + n_path
 		assert alpha >= 0, "Alpha should be non-negative"
 		return alpha
@@ -223,7 +204,7 @@ class BayesMultiOrderNetworkModel(object):
 		assert order<=self._max_order, "Order has to be at most max_order. order = "+str(order)
 		assert order>0, "Order has to be larger than 0. order = "+str(order)		
 
-		hon_node_to_index = defaultdict(lambda:-1)
+		hon_node_to_index = _defaultdict(lambda:-1)
 		index_to_hon_node = {}
 		index = 0
 
@@ -258,7 +239,7 @@ class BayesMultiOrderNetworkModel(object):
 		assert order<=self._max_order, "Order has to be at most max_order. order = "+str(order)
 		assert order>0, "Order has to be larger than 0. order = "+str(order)		
 
-		hon_node_to_index = defaultdict(lambda:-1)
+		hon_node_to_index = _defaultdict(lambda:-1)
 		index_to_hon_node = {}
 		index = 0
 
@@ -299,81 +280,6 @@ class BayesMultiOrderNetworkModel(object):
 		L = ...
 		return L
 
-	def plot_explanation_path_loglikelihood(self, path, figsize = (10,10), filter_histories = None):
-		transitions = _Transitions(nodes= self._nodes,  max_order = self._max_order, 
-								  constraint = self._constraint)
-		transitions.add_path(path)
-		self.plot_explanation_transitions_loglikelihood(transitions, figsize = figsize, filter_histories = filter_histories)
-	
-	def plot_explanation_paths_loglikelihood(self, paths, figsize = (10,10), filter_histories = None):
-		transitions = _Transitions(nodes= self._nodes,  max_order = self._max_order, 
-								  constraint = self._constraint)
-		transitions.add_paths(paths)
-		self.plot_explanation_transitions_loglikelihood(transitions, figsize = figsize, filter_histories = filter_histories)
-
-	def plot_explanation_transitions_loglikelihood(self, transitions, figsize = (10,10), filter_histories = None):
-		import matplotlib.pyplot as plt
-
-		for k in transitions.iter_orders():
-			k_transitions = transitions.transitions_of_order(k) 
-
-			histories = k_transitions.get_histories()
-			if filter_histories is None:
-				pass
-			elif isinstance(filter_histories, int):
-				histories = [hist for hist in histories if k_transitions.get_history_counter(hist)>filter_histories]
-			else:
-				histories = filter_histories(histories)
-
-			histories.sort(key = lambda hist: -k_transitions.get_history_counter(hist))
-			
-			n_hist = len(histories)
-			
-			# scale the numbers of plots per x and y axis
-			# so that the plots look more or less square.
-			if figsize[1]<figsize[0]:
-				product_times_ratio = n_hist *figsize[1]/figsize[0]
-				n = int(_np.ceil(_np.sqrt(product_times_ratio))) 
-				m = int(_np.ceil(int(n_hist/n))) 
-			else:
-				product_times_ratio = n_hist *figsize[0]/figsize[1]
-				m = int(_np.ceil(_np.sqrt(product_times_ratio)) )
-				n = int(_np.ceil(n_hist/m) )
-
-		
-			ij_from_hist = {hist:(int(e/m), e%m) for e,hist in enumerate(histories)}
-			fig, ax = plt.subplots(n, m, figsize = figsize)
-			
-			# the ax should always be 2D array
-			if n == 1:
-				ax = [ax]
-			if m == 1:
-				ax = [[axi] for axi in ax]
-
-			for hist in histories:
-				i,j = ij_from_hist[hist]
-				futures = [xi for xi in self._constraint.future_of(hist)]
-				futures.sort(key = lambda x: - k_transitions.get_transition_counter(hist, x))
-				x = [str(xi) for xi in futures]
-				obs_y = _np.array([k_transitions.get_transition_counter(hist, xi) for xi in x])
-				obs_y = obs_y/_np.sum(obs_y)
-				exp_y = _np.array([self._get_alpha(hist, xi) for xi in x])
-				exp_y = exp_y/_np.sum(exp_y)
-				
-				std_y = [self.std_of_likelihood_single_transition(hist, future) for future in futures]
-
-				def map_between_01(x):
-					if x>40:
-						return 1
-					else:
-						return _np.exp(x)/(100+_np.exp(x))
-				alpha_overall = 0.2+0.8*(map_between_01(k_transitions.get_history_counter(hist)))
-				ax[i][j].bar(x, height = obs_y, color = (0,0.5,0), alpha = 0.5*alpha_overall)
-				ax[i][j].bar(x, height = exp_y, yerr = std_y,ecolor  = (0.7,0.35,0.35), color = (0.5,0,0), alpha = 0.5*alpha_overall)
-				ax[i][j].set_xticks(x, x)
-				ax[i][j].set_title(hist)
-				ax[i][j].legend([],title = "{} observations".format(k_transitions.get_history_counter(hist)) )
-			plt.show()
 	
 	def generate_random_path_of_length(self, l):
 		path = tuple()
@@ -454,16 +360,6 @@ class BayesMultiOrderNetworkModel(object):
 			relabeled_model._observe_k_transitions(k_transitions)
 		return relabeled_model
 
-	# def model_guess_for_path_end(self, path_beginning, threshold):
-		# """
-		# 	path_beginning is the known part of the path.
-		# 	threshold is the probability.
-
-		# 	method returns all endings of the path that have probability higher than this threshold.
-		# """
-		# history = path_beginning
-		# for future in self._constraint.future_of(history):
-		# 	if 
 
 
 
@@ -477,7 +373,7 @@ def ML_loglh_and_DoF_of_BMONs(paths, max_order, nodes, stationary = None, constr
 	dof = {}
 	opt_order = 0
 	
-	n_obs = defaultdict(int)
+	n_obs = _defaultdict(int)
 	p_vals = []
 	for order in range(0,max_order+1):
 		transitions = _Transitions(nodes,  order, stationary = stationary, constraint = constraint)
