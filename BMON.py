@@ -6,7 +6,8 @@ from scipy.special import loggamma as _log_gamma
 from scipy.special import gammainc as _gammainc
 import scipy.sparse as _sparse
 
-from transition_counts import Transitions as _Transitions
+from transition_counts import Transitions as _Transitions, TransitionsEMS
+from transition_counts import TransitionsEMS as _TransitionsEMS
 from constraint import Constraint as _Constraint
 
 from functools import lru_cache as _lru_cache
@@ -20,7 +21,7 @@ from functools import lru_cache as _lru_cache
 def log(x):
 	return _np.log(x)
 	
-class BayesMultiOrderNetworkModel(object):
+class BayesMultiOrderNetwork(object):
 	"""
 		This model describes which event comes after a certain chain of events.
 		The chain  of events is called history `history`, while the next event is
@@ -335,134 +336,45 @@ class BayesMultiOrderNetworkModel(object):
 		H = log_B_a + (sum_a - n)*_digamma(sum_a) - sum_ai_digamma_ai
 		return H
 
-	def relabel_nodes(self, node_to_label):
-		relabeled_evidence = {k:self._evidence[k].relabel_nodes(node_to_label) for k in range(self._max_order)}
-		relabeled_constraint = relabeled_evidence[min(self._evidence)]._constraint
-		relabeled_model = BayesMultiOrderNetworkModel(
-			nodes = set(node_to_label.values()),
-			max_order = self._max_order, 
-			alpha_0= self._alpha_0,
-			constraint=relabeled_constraint, 
-		)
-		for k_transitions in relabeled_evidence.values():
-			relabeled_model._observe_k_transitions(k_transitions)
-		return relabeled_model
+	# def relabel_nodes(self, node_to_label):
+	# 	relabeled_evidence = {k:self._evidence[k].relabel_nodes(node_to_label) for k in range(self._max_order)}
+	# 	relabeled_constraint = relabeled_evidence[min(self._evidence)]._constraint
+	# 	relabeled_model = BayesMultiOrderNetwork(
+	# 		nodes = set(node_to_label.values()),
+	# 		max_order = self._max_order, 
+	# 		alpha_0= self._alpha_0,
+	# 		constraint=relabeled_constraint, 
+	# 	)
+	# 	for k_transitions in relabeled_evidence.values():
+	# 		relabeled_model._observe_k_transitions(k_transitions)
+	# 	return relabeled_model
 
 
 
 
 
-
-def ML_loglh_and_DoF_of_BMONs(paths, max_order, nodes, stationary = None, constraint = None):
-	if constraint is None:
-		constraint = _Constraint(nodes)
-
-	log_lh = {}
-	dof = {}
-	opt_order = 0
 	
-	n_obs = _defaultdict(int)
-	p_vals = []
-	for order in range(0,max_order+1):
-		transitions = _Transitions(nodes,  order, stationary = stationary, constraint = constraint)
-
-		transitions.add_paths(paths)
-
-		llh = 0
-		
-		for leng in paths.lengths():
-			for path in paths.paths_of_length(leng):
-				for e, node in enumerate(path):
-					n_obs[order] += paths.path_counter(path)
-
-					future = node
-					hist = path[max(0,e-order):e]
-					hist_counter = transitions.get_history_counter(hist)
-					future_counter = transitions.get_transitions_given_hist(hist)[future]
-					llh += log(future_counter/hist_counter) * paths.path_counter(path) 
-					
-
-		log_lh[order] = llh
-
-		dof[order] = constraint.degrees_of_freedom(order)
-	return log_lh, dof, n_obs
-
-def AIC(ln_lh, dof):
-	return 2*dof - 2*ln_lh
 
 
-def BIC(ln_lh, dof, n_obs):
-	return _np.log(n_obs)*dof - 2*ln_lh
 
-
-def EDC(ln_lh, dof, n_obs, n_nodes):
-	return _np.log(_np.log(n_obs))*dof/(n_nodes-1) - 2*ln_lh
-	
-def opt_order_likelihood_ratio_test(p_level, paths, max_order, nodes, stationary = None, constraint = None, alpha_0 = 1, noprint = True):
-	if constraint is None:
-		constraint = _Constraint(nodes)
-
-	log_lh = {}
-	dof = {}
-	opt_order = 0
-	
-	p_vals = []
-	for order in range(0,max_order+1):
-		transitions = _Transitions(nodes,  order, stationary = stationary, constraint = constraint)
-
-		transitions.add_paths(paths)
-
-		llh = 0
-		
-		for leng in paths.lengths():
-			for path in paths.paths_of_length(leng):
-				for e, node in enumerate(path):
-					future = node
-					hist = path[max(0,e-order):e]
-					hist_counter = transitions.get_history_counter(hist)
-					future_counter = transitions.get_transitions_given_hist(hist)[future]
-					llh += log(future_counter/hist_counter) * paths.path_counter(path) 
-
-		log_lh[order] = llh
-
-		dof[order] = constraint.degrees_of_freedom(order)
-
-		
-		if order>0:
-			p_val = p_value(log_lh[order-1], log_lh[order], dof[order-1], dof[order])
-			p_vals.append(p_val)
-			reject = (p_level>p_val)
-			if reject:
-				if opt_order == order -1:
-					opt_order = order
-	
-	if not noprint:
-		print("log_lh:",log_lh)
-		print("dof:   ",dof)
-	return opt_order, p_vals
-
-def p_value(loglikelihood1, loglikelihood2, dof1, dof2):
-	degree_diff = dof2-dof1
-	minus_two_log_ratio_lh =  - 2 * (loglikelihood1 - loglikelihood2)
-	p = 1 - cummulative_chi_sqare(degree_diff, minus_two_log_ratio_lh)
-	return p
-
-def cummulative_chi_sqare(k, x):
-	# it should be incomplete_gamma(k,x)/gamma(k)
-	# but gammainc is already normalied with gamma(k)
-	return _gammainc(k/2, x/2)
-
-def opt_order_bayes_factors(paths, max_order, nodes, eps = 1, stationary = None, constraint = None, alpha_0 = 1):
+def opt_order_bayes_factors(paths, max_order, nodes, eps = 150, stationary = None, constraint = None, alpha_0 = 1):
 	"""
 		opt_order is the largest order that is eps times more likely 
-		than every order smaller than it. Default eps = 1 means the 
+		than every order smaller than it. eps = 1 means the 
 		one that is the most likely is the optimal one.
+		The default value of eps = 150 denotes that a "very strong" evidence
+		is required for rejecting the smaller order in favour of a higher one 
+		(see Kass & Raftery 1995 "Bayes Factors" Journal of the 
+		American Statistical Association, Vol. 90, No. 430.
+		(Jun., 1995), pp. 773-795.)
 	"""
 
+	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+	transitionsEMS.add_paths(paths)
 	log_lh = {}
 	for order in range(0,max_order+1):
-		model = BayesMultiOrderNetworkModel(nodes, order,stationary = stationary, alpha_0 = alpha_0, constraint = constraint)
-		log_lh[order] = model.loglh_paths(paths)
+		model = BayesMultiOrderNetwork(nodes, order,stationary = stationary, alpha_0 = alpha_0, constraint = constraint)
+		log_lh[order] = model._loglh_transitions(transitionsEMS.export_transitions(order))
 	
 	opt_order = 0
 	for order in range(1, max_order+1):
@@ -472,8 +384,9 @@ def opt_order_bayes_factors(paths, max_order, nodes, eps = 1, stationary = None,
 				opt = False
 		if opt:
 			opt_order = order
-
 	return opt_order, log_lh
+
+
 
 def probability_of_orders(log_lh):
 	"""
@@ -492,7 +405,3 @@ def probability_of_orders(log_lh):
 	return p_of_k
 
 
-
-
-class BayesMultiOrderNetworkModelEMS():
-	pass

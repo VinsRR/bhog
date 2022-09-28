@@ -177,15 +177,20 @@ class TransitionsEMS(object):
 			assert self._constraint.check(history, future), "Constraint not satisfied. " + str(history) + " " + str(future)
 			assert len(history) <= self._K, "Length of history should be at most k.\nHistory: {};\nk: {}".format(history, self._K)
 
-	def _add_transition(self, history, future, start ,number_of_instances = 1):
+	def _add_transition_start(self, history, future ,number_of_instances = 1):
+		"""
+			adds a transition.
+		"""
+		self.check_constraint(history, future)
+		self._start_transitions[len(history)][history][future] += number_of_instances
+
+	def _add_transition_stationary(self, history, future,number_of_instances = 1):
 		"""
 			adds a transition.
 		"""
 		self.check_constraint(history, future)
 		self._stationary_transitions[len(history)][history][future] += number_of_instances
-		if start:
-			assert len(history)<self._K
-			self._start_transitions[len(history)][history][future] += number_of_instances
+
 		
 	def add_path(self, path, number_of_instances = 1):
 		"""
@@ -209,14 +214,13 @@ class TransitionsEMS(object):
 		for e, future in enumerate(path):
 			if e<self._K:
 				history = path[:e]
-				self._add_transition(history, future, start = True, number_of_instances = number_of_instances)
-				for i in range(1,len(history)+1):
-					self._add_transition(history[i:], future, start = False, number_of_instances = number_of_instances)
+				self._add_transition_start(history, future, number_of_instances = number_of_instances)
 			else:
 				history = path[(e-self._K):e]
 				assert len(history) == self._K, "Path {path};\nhist: {hist};\nK: {K};\ne: {e};".format(path = path, hist = history, K = self._K, e = e)
-				for i in range(len(history)+1):
-					self._add_transition(history[i:], future, start = False, number_of_instances = number_of_instances)
+			
+			for i in range(len(history)+1):
+				self._add_transition_stationary(history[i:], future, number_of_instances = number_of_instances)
 			
 				
 	def add_paths(self, paths):
@@ -264,30 +268,38 @@ class TransitionsEMS(object):
 
 
 		# start fresh:
-		new_constraint = self._constraint.relabel_nodes(node_to_label)  
-		new_transitions = TransitionsEMS(self._K,constraint_for_safety=new_constraint) 
+		# new_constraint = self._constraint.relabel_nodes(node_to_label)  
+		new_transitions = TransitionsEMS(self._K) #,constraint_for_safety=new_constraint) 
 
 		# map _start_transitions
 		for k in self._start_transitions:
 			for hist in self._start_transitions[k]: 
 				for future in self._start_transitions[k][hist]: 
-					new_transitions._add_transition(transform_hist(hist), transform_future(future), start = True,
-												number_of_instances = self._start_transitions[k][hist][future])
+					# new_transitions._start_transitions
+					new_transitions._add_transition_start(transform_hist(hist), transform_future(future),number_of_instances = self._start_transitions[k][hist][future])
 		# map _stationary_transitions
 		for k in self._stationary_transitions:
 			for hist in self._stationary_transitions[k]:
 				for future in self._stationary_transitions[k][hist]: 
-					new_transitions._add_transition(transform_hist(hist), transform_future(future), start = False,
-												number_of_instances = self._stationary_transitions[k][hist][future])
+					new_transitions._add_transition_stationary(transform_hist(hist), transform_future(future), number_of_instances = self._stationary_transitions[k][hist][future])
 
 		return new_transitions
 
+	def export_transitions(self, K):
+		assert K <= self._max_order, f"input K cannot be larger than the max_order {self._max_order}"
+		transitions = Transitions(K, self._constraint)
+		for k in range(K):
+			transitions._transitions[k] = self._start_transitions[k]
+		transitions._transitions[K] = self._stationary_transitions[K]
+		return transitions
 
 	def __add__(self, transitions):
 		"""
 			Combines two transition objects.
 			Assumes the constraints are the same.
 		"""
+		assert isinstance(transitions, TransitionsEMS), "Input transitions have to be of type TransitionsEMS"
+		assert self._K == transitions._K, f"Input transition have to have max_order {self._K}"
 		combined = _deepcopy(self)
 		for k in transitions.orders():
 			for hist in transitions._start_transitions[k]:
