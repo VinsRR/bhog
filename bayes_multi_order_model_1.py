@@ -490,3 +490,9 @@ def probability_of_orders(log_lh):
 	for k in p_of_k:
 		p_of_k[k] /= suma
 	return p_of_k
+
+
+
+
+class BayesMultiOrderNetworkModelEMS():
+	pass

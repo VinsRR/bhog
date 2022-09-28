@@ -181,13 +181,13 @@ class NetworkConstraint(Constraint):
 		else:
 			return list(self._successors[hist[-1]])
 
-	def iterate_possible_histories_network(self,order):
-		if order == 1:
-			return self._nodes
-		if order == 2:
-			return self._edges
-		else:
-			return k_plus_dk_null_topology(self._edges, order - 2)
+	# def iterate_possible_histories_network(self,order):
+	# 	if order == 1:
+	# 		return self._nodes
+	# 	if order == 2:
+	# 		return self._edges
+	# 	else:
+	# 		return k_plus_dk_null_topology(self._edges, order - 2)
 
 
 	def relabel_nodes(self, node_to_label):
@@ -204,16 +204,16 @@ class NetworkConstraint(Constraint):
 			return False
 
 
-def k_plus_dk_null_topology(k_paths,dk):
-	e_prev = k_paths
-	for _ in range(dk):
-		e_next = []
-		for i in range(len(e_prev)):
-			e1 = e_prev[i]
-			for j in range(len(e_prev)):
-				e2 = e_prev[j]
-				if e1[1:] == e2[0:-1]:
-					e_next.append(e1 + (e2[-1],))
-		e_prev = e_next
-	return e_next
+# def k_plus_dk_null_topology(k_paths,dk):
+# 	e_prev = k_paths
+# 	for _ in range(dk):
+# 		e_next = []
+# 		for i in range(len(e_prev)):
+# 			e1 = e_prev[i]
+# 			for j in range(len(e_prev)):
+# 				e2 = e_prev[j]
+# 				if e1[1:] == e2[0:-1]:
+# 					e_next.append(e1 + (e2[-1],))
+# 		e_prev = e_next
+# 	return e_next
 

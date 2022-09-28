@@ -175,7 +175,7 @@ class TransitionsEMS(object):
 	def check_constraint(self, history, future):
 		if self._constraint is not None:
 			assert self._constraint.check(history, future), "Constraint not satisfied. " + str(history) + " " + str(future)
-			assert len(history) == self._k, "History should have length k.\nHistory: {};\nk: {}".format(history, self._k)
+			assert len(history) <= self._K, "Length of history should be at most k.\nHistory: {};\nk: {}".format(history, self._K)
 
 	def _add_transition(self, history, future, start ,number_of_instances = 1):
 		"""
@@ -241,6 +241,46 @@ class TransitionsEMS(object):
 		T._transitions = {k: _deepcopy(self._start_transitions[k]) for k in range(max_order) }
 		T._transitions[max_order] = _deepcopy(self._stationary_transitions[max_order])
 		return T
+
+
+	def relabel_nodes(self, node_to_label): # Formerly in k_transitions
+		"""
+			takes counts of each path and transforms it, relabeling 
+			each node with its group. this function will speed up the 
+			fitting of the group dynamcis a lot. instead of computing 
+			the counts all the time from paths, I can compute them 
+			once, and then just transform them using different group maps
+			
+			returns new PathStatistics object
+
+		"""
+		# check whether the map acts on the whole set of nodes
+		# assert set(node_to_label.keys()).issuperset(self._nodes), "Some nodes cannot be mapped with this map."
+
+		# transform hist is a function that sends a history to a group space, 
+		# using node_to_label on each node in the history.
+		def transform_hist(hist): return tuple(node_to_label[node] for node in hist)
+		def transform_future(future): return node_to_label[future] 
+
+
+		# start fresh:
+		new_constraint = self._constraint.relabel_nodes(node_to_label)  
+		new_transitions = TransitionsEMS(self._K,constraint_for_safety=new_constraint) 
+
+		# map _start_transitions
+		for k in self._start_transitions:
+			for hist in self._start_transitions[k]: 
+				for future in self._start_transitions[k][hist]: 
+					new_transitions._add_transition(transform_hist(hist), transform_future(future), start = True,
+												number_of_instances = self._start_transitions[k][hist][future])
+		# map _stationary_transitions
+		for k in self._stationary_transitions:
+			for hist in self._stationary_transitions[k]:
+				for future in self._stationary_transitions[k][hist]: 
+					new_transitions._add_transition(transform_hist(hist), transform_future(future), start = False,
+												number_of_instances = self._stationary_transitions[k][hist][future])
+
+		return new_transitions
 
 
 	def __add__(self, transitions):
