@@ -1,6 +1,160 @@
-from tokenize import group
 from BMON import BayesMultiOrderNetwork
-from transition_counts import TransitionsEMS as _TransitionsEMS
+from transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
+from collections import Counter as _Counter
+from collections import defaultdict as _defaultdict
+from scipy.special import loggamma as _log_gamma
+
+class BayesianEmissionModel():
+	def __init__(self, node_to_group, alpha_0 = 1):
+		self.node_to_group = node_to_group 
+		self.group_to_node = _defaultdict(list)
+		for node, group in node_to_group.items():
+			self.group_to_node[group].append(node)
+		self._nodes_list = list(node_to_group)
+		self.alpha_0 = alpha_0
+		self._evidence = _Counter({node:0 for node in self._nodes_list})
+
+	def observe_path(self, path, number_of_instances = 1):
+		self._evidence += _Counter(path)*number_of_instances
+
+	def observe_paths(self, paths):
+		for length in paths.lengths():
+			for path in paths.paths_of_length(length):
+				self.observe_path(path, number_of_instances = paths.path_counter(path))
+
+	def observe_emissions(self,node_counter):
+		self._evidence += node_counter
+
+	def loglh_emissions(self, node_counter):
+		loglh = 0 
+		for group in self.group_to_node:
+			selected_node_counter =_Counter({node:node_counter[node] for node in self.group_to_node[group]})
+			loglh += self.loglh_node_counts_given_group(group, selected_node_counter)
+		return loglh
+
+
+	def loglh_node_counts_given_group(self,group_id, node_counter):
+		"""
+			group_id: tuple
+			node_counter: dictionary of observed 
+			emissions that we want to compute the likelihood for.
+			
+			The likelihood to draw x_j elements j=1..n from a multinomial
+			distribution in the independent draws is the simple product:
+			
+				L = PRODUCT_{j = 1..n} p_j^x_j 
+
+			Since the parameters are drawn from the Dirichlet distribution
+			with hyper-parameter vector a, the expected likelihood is:
+			
+				E[L] = B(a+x) / B(a) 
+			
+			Where B(a) is multivariate Beta function
+
+						Product{j=1..n} Gamma(a_j)
+				B(a) = ----------------------------
+						Gamma( Sum_{j=1..n} a_j )
+			
+			Btw, this is a fraction, xD.
+
+			I compute the log of this function, which means the product 
+			becomes a sum.
+			
+				E[logL]	= 	+ sum(loggamma(a_j+x_j)) 
+							- loggamma(sum(a_j+x_j)) 
+					  		- sum(loggamma(a_j))
+					  		+ loggamma(sum(a_j)) 
+		"""
+		remaining_nodes = self.group_to_node[group_id]
+
+		for node in node_counter:
+			assert node in remaining_nodes, f"Node {node} in input `node_counter` is not an element of cluster {group_id}"
+
+		sum_a = 0
+		sum_loggamma_ai = 0
+		sum_x = 0
+		sum_loggamma_ai_xi = 0
+		
+		for node in node_counter:
+			a_i = self._get_alpha(group_id, node)
+			
+			sum_a += a_i
+			sum_loggamma_ai += _log_gamma(a_i)
+
+			x_i = node_counter[node]
+			sum_x += x_i
+			sum_loggamma_ai_xi += _log_gamma(a_i + x_i)
+			remaining_nodes.remove(node)
+
+		for node in remaining_nodes:
+			a_i = self._get_alpha(group_id, node)
+			sum_a += a_i
+
+		return float(sum_loggamma_ai_xi - _log_gamma(sum_a+sum_x) - sum_loggamma_ai + _log_gamma(sum_a))
+
+	def _get_alpha(self, group_id, node): # group_d in input as it wou;d be necessary to use different 1/n priors
+		n_path = self._evidence[node]
+		alpha = self._alpha_0 + n_path
+		assert alpha >= 0, "Alpha should be non-negative"
+		return alpha
+
+
+
+
+
+class HOG():
+	def __init___(self, group_K, group_constraint, node_to_group, group_alpha_0 =1, emissions_alpha_0 = 1):
+		self.HOGDynamics = BayesMultiOrderNetwork(group_K,group_constraint, group_alpha_0)  #: p(c_{l}| c_{l-k},..., c_{l-1}) # ===> BMON
+		self.node_emissions = BayesianEmissionModel(node_to_group, emissions_alpha_0) #: p(n_{l}|c_{l})			#===> another dirichet for every cluster
+
+	def loglh_path(self,path, number_of_instances = 1): 
+		node_counters = _Counter(path)*number_of_instances
+		transitions = Transitions(self.HOGDynamics._K)
+		transitions.add_path(path, number_of_instances = number_of_instances)
+		return self.likelihood(transitions,node_counters)
+
+	def loglh_paths(self,paths): 
+		node_counters = _Counter()
+		for length in paths.lengths():
+			for path in paths.paths_of_length(length):
+				node_counters +=  _Counter(path)*paths.path_counter(path)  #self.observe_path(path, number_of_instances = paths.path_counter(path))
+
+		transitions = Transitions(self.HOGDynamics._K)
+		transitions.add_paths(paths)
+		transitions = transitions.relabel_nodes(self.node_emissions.node_to_group)
+
+		return self.likelihood(transitions, node_counters)
+
+	def loglh_transitions(self, group_transitions, node_counters): #for model-selection
+		return self.HOGDynamics._loglh_transitions(group_transitions) + self.node_emissions.loglh_emissions(node_counters)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 class HOG(object):

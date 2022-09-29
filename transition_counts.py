@@ -139,6 +139,35 @@ class Transitions(object):
 	def rescale_counters(self,factor):
 		assert False, "Not implemented"
 
+	def relabel_nodes(self, node_to_label): 
+		"""
+			takes counts of each path and transforms it, relabeling 
+			each node with its group. this function will speed up the 
+			fitting of the group dynamcis a lot. instead of computing 
+			the counts all the time from paths, I can compute them 
+			once, and then just transform them using different group maps
+			
+			returns new PathStatistics object
+
+		"""
+		# check whether the map acts on the whole set of nodes
+		# assert set(node_to_label.keys()).issuperset(self._nodes), "Some nodes cannot be mapped with this map."
+
+		# transform hist is a function that sends a history to a group space, 
+		# using node_to_label on each node in the history.
+		def transform_hist(hist): return tuple(node_to_label[node] for node in hist)
+		def transform_future(future): return node_to_label[future] 
+
+		# start fresh: 
+		new_transitions = Transitions(self._K) 
+
+		# map _start_transitions
+		for k in self._transitions:
+			for hist in self._transitions[k]: 
+				for future in self._transitions[k][hist]: 
+					new_transitions._add_transition(transform_hist(hist), transform_future(future),number_of_instances = self._transitions[k][hist][future])
+
+		return new_transitions
 
 	def __add__(self, transitions):
 		"""
@@ -265,7 +294,6 @@ class TransitionsEMS(object):
 		# using node_to_label on each node in the history.
 		def transform_hist(hist): return tuple(node_to_label[node] for node in hist)
 		def transform_future(future): return node_to_label[future] 
-
 
 		# start fresh:
 		# new_constraint = self._constraint.relabel_nodes(node_to_label)  
