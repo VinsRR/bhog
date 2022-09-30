@@ -1,9 +1,14 @@
+from pyclbr import Class
 from BMON import BayesMultiOrderNetwork
 from transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
 from collections import Counter as _Counter
 from collections import defaultdict as _defaultdict
 from copy import deepcopy as _deepcopy
 from scipy.special import loggamma as _log_gamma
+from scipy.sparse import csr_matrix 
+import numpy as _np
+
+from functools import lru_cache as _lru_cache
 
 class BayesianEmissionModel():
 	def __init__(self, node_to_group, alpha_0 = 1):
@@ -36,7 +41,6 @@ class BayesianEmissionModel():
 			selected_node_counter =_Counter({node:node_counter[node] for node in self.group_to_node[group]})
 			loglh += self.loglh_node_counts_given_group(group, selected_node_counter)
 		return loglh
-
 
 	def loglh_node_counts_given_group(self,group_id, node_counter):
 		"""
@@ -103,7 +107,14 @@ class BayesianEmissionModel():
 		assert alpha >= 0, "Alpha should be non-negative"
 		return alpha
 
-
+	def emit_node_from_group(self,group):
+		"""
+		returns a random node from group.
+		"""
+		nodes = self.group_to_node[group]
+		alphas = [self._get_alpha(group, node) for node in nodes]
+		ps = _np.random.dirichlet(alphas)
+		return _np.random.choice(nodes, p=ps)
 
 
 
@@ -137,23 +148,59 @@ class HOG(object):
 		return self.HOGDynamics._loglh_transitions(group_transitions) + self.node_emissions.loglh_emissions(node_counters)
 
 
+class MON(object):
+	"""Multi-order network model"""
+	def __init__(self, max_order, nodes):
+		self.max_order = max_order
+		self.nodes = nodes
+		self.n_nodes = len(self.nodes)
+		self.Tmats = {
+			i:csr_matrix(shape=(self.n_nodes**i, self.n_nodes )) 
+			for i in range(self.max_order+1)
+		}
+		self.hon_node_to_id = {
+			i:{} for i in range(self.max_order+1)
+		}
+
+	def import_Tmat(self, order, Tmat:csr_matrix, hon_node_to_id, node_to_id):
+		"""
+			imports a rectangular transition matrix (csr).
+			it keeps the hon_node_to_id (row order), but reodreds the columns, 
+			to be in the order of self.nodes
+		"""
+		assert order<=self.max_order
+		assert isinstance(Tmat, csr_matrix)
+
+		places = _np.array(
+    		[node_to_id[self.nodes[i]]
+			for i in range(Tmat.shape[1]) ]
+			)
+		self.Tmats[order] = Tmat[:,places][:]
+		self.hon_node_to_id[order] = hon_node_to_id
+	
+	def generate_path(self,length):
+		path = []
+		for i in range(length):
+			order = min(self.max_order, i)
+			hist = tuple(path[-order:])
+			path.append( 
+				_np.random.choice( 
+					self.nodes, 
+					p = self.Tmats[order][self.hon_node_to_id[hist]]
+				)
+			)
+		return path
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+class EmissionModel(object):
+	"""Frozen Emmision Model"""
+	def __init__(self, node_to_group):
+		self.node_to_group = node_to_group
+	
+	def import_emission_probabilities(self, group_to_node_to_probabilities:dict):
+		self.group_to_node_to_probabilities = group_to_node_to_probabilities
+	
+	
 
 # class HOG(object):
 # 	"""
