@@ -17,7 +17,7 @@ class Transitions(object):
 	
 		assert isinstance(max_order, int), "max_order has to be type int."
 		assert max_order >= 0, "max_order has to be positive"
-		self._K = max_order
+		self.K = max_order
 	
 		self._constraint = constraint_for_safety
 		assert isinstance(self._constraint, _Constraint) or (self._constraint is None), "constraint has to be an instance of `Constraint` class or None"
@@ -27,7 +27,7 @@ class Transitions(object):
 	def check_constraint(self, history, future):
 		if self._constraint is not None:
 			assert self._constraint.check(history, future), "Constraint not satisfied. " + str(history) + " " + str(future)
-			assert len(history) <= self._K, "Length of history should be at most k.\nHistory: {};\nk: {}".format(history, self._K)
+			assert len(history) <= self.K, "Length of history should be at most k.\nHistory: {};\nk: {}".format(history, self.K)
 
 	def _add_transition(self, history, future, number_of_instances = 1):
 		"""
@@ -55,14 +55,15 @@ class Transitions(object):
 					(3,4,5)	: 6
 					(4,5,6)	: 7
 		"""
+		assert isinstance(path, tuple), "Path has to be an instance of tuple."
 		for e, future in enumerate(path):
-			if e<=self._K:
+			if e<=self.K:
 				history = path[:e]
 				order = e
 			else:
-				history = path[(e-self._K):e]
-				assert len(history) == self._K, "Path {path};\nhist: {hist};\nK: {K};\ne: {e};".format(path = path, hist = history, K = self._K, e = e)
-				order = self._K
+				history = path[(e-self.K):e]
+				assert len(history) == self.K, "Path {path};\nhist: {hist};\nK: {K};\ne: {e};".format(path = path, hist = history, K = self.K, e = e)
+				order = self.K
 
 			self._add_transition(history, future, number_of_instances = number_of_instances)
 			
@@ -80,7 +81,7 @@ class Transitions(object):
 		"""
 			returns the k's that are used here
 		"""
-		return list(range(self._K + 1))
+		return list(range(self.K + 1))
 
 	def iter_orders(self,):
 		""" iterates through history lengths."""
@@ -107,7 +108,7 @@ class Transitions(object):
 			returns the number of counts of history
 		"""
 		order =	len(hist)
-		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self._K)
+		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self.K)
 		return sum(self._transitions[order][hist].values())
 	
 	def get_transition_counter(self, hist, future):
@@ -115,13 +116,13 @@ class Transitions(object):
 			returns the number of counts of a future continuing hist
 		"""
 		order =	len(hist) 
-		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self._K)
+		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self.K)
 		return self._transitions[order][hist][future]
 
 	def get_transitions_given_hist(self,hist):
 		"""returns a Counter[future] = count with futures as keys and counts as values"""
 		order =	len(hist)
-		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self._K)
+		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self.K)
 		return self._transitions[len(hist)][hist] 
 
 	def get_max_order(self):
@@ -129,12 +130,12 @@ class Transitions(object):
 			Maximum order of transitions that is saved.
 			
 		"""
-		return self._K
+		return self.K
 
 
 	def is_order(self, order):
 		"""checks whether something is a positive integer number smaller than K+1"""
-		return isinstance(order, int) and order <= self._K and order >= 0
+		return isinstance(order, int) and order <= self.K and order >= 0
 
 	def rescale_counters(self,factor):
 		assert False, "Not implemented"
@@ -159,7 +160,7 @@ class Transitions(object):
 		def transform_future(future): return node_to_label[future] 
 
 		# start fresh: 
-		new_transitions = Transitions(self._K) 
+		new_transitions = Transitions(self.K) 
 
 		# map _start_transitions
 		for k in self._transitions:
@@ -174,7 +175,7 @@ class Transitions(object):
 			Combines two transition objects.
 			Assumes the constraints are the same.
 		"""
-		assert self._K == transitions._K, f"Summation fails because max_order of both `transitions` objects has to be equal to {self._K}"
+		assert self.K == transitions.K, f"Summation fails because max_order of both `transitions` objects has to be equal to {self.K}"
 		combined = _deepcopy(self)
 		for k in transitions.orders():
 			for hist in transitions._transitions[k]:
@@ -193,7 +194,7 @@ class TransitionsEMS(object):
 	def __init__(self, max_order, constraint_for_safety = None):
 		assert isinstance(max_order, int), "max_order has to be type int."
 		assert max_order >= 0, "max_order has to be positive"
-		self._K = max_order
+		self.K = max_order
 	
 		self._constraint = constraint_for_safety
 		assert isinstance(self._constraint, _Constraint) or (self._constraint is None), "constraint has to be an instance of `Constraint` class or None"
@@ -204,7 +205,7 @@ class TransitionsEMS(object):
 	def check_constraint(self, history, future):
 		if self._constraint is not None:
 			assert self._constraint.check(history, future), "Constraint not satisfied. " + str(history) + " " + str(future)
-			assert len(history) <= self._K, "Length of history should be at most k.\nHistory: {};\nk: {}".format(history, self._K)
+			assert len(history) <= self.K, "Length of history should be at most k.\nHistory: {};\nk: {}".format(history, self.K)
 
 	def _add_transition_start(self, history, future ,number_of_instances = 1):
 		"""
@@ -241,12 +242,12 @@ class TransitionsEMS(object):
 					(4,5,6)	: 7
 		"""
 		for e, future in enumerate(path):
-			if e<self._K:
+			if e<self.K:
 				history = path[:e]
 				self._add_transition_start(history, future, number_of_instances = number_of_instances)
 			else:
-				history = path[(e-self._K):e]
-				assert len(history) == self._K, "Path {path};\nhist: {hist};\nK: {K};\ne: {e};".format(path = path, hist = history, K = self._K, e = e)
+				history = path[(e-self.K):e]
+				assert len(history) == self.K, "Path {path};\nhist: {hist};\nK: {K};\ne: {e};".format(path = path, hist = history, K = self.K, e = e)
 			
 			for i in range(len(history)+1):
 				self._add_transition_stationary(history[i:], future, number_of_instances = number_of_instances)
@@ -265,11 +266,11 @@ class TransitionsEMS(object):
 		"""
 			returns the k's that are used here
 		"""
-		return list(range(self._K + 1))
+		return list(range(self.K + 1))
 
 
 	def get_transitions_max_order(self,max_order):
-		assert max_order <= self._K, f"max_order has to be smaller than or equal to {self._K}"
+		assert max_order <= self.K, f"max_order has to be smaller than or equal to {self.K}"
 		T = Transitions(max_order)
 		T._transitions = {k: _deepcopy(self._start_transitions[k]) for k in range(max_order) }
 		T._transitions[max_order] = _deepcopy(self._stationary_transitions[max_order])
@@ -297,7 +298,7 @@ class TransitionsEMS(object):
 
 		# start fresh:
 		# new_constraint = self._constraint.relabel_nodes(node_to_label)  
-		new_transitions = TransitionsEMS(self._K) #,constraint_for_safety=new_constraint) 
+		new_transitions = TransitionsEMS(self.K) #,constraint_for_safety=new_constraint) 
 
 		# map _start_transitions
 		for k in self._start_transitions:
@@ -314,7 +315,7 @@ class TransitionsEMS(object):
 		return new_transitions
 
 	def export_transitions(self, K):
-		assert K <= self._max_order, f"input K cannot be larger than the max_order {self._max_order}"
+		assert K <= self.K, f"input K cannot be larger than the max_order {self.K}"
 		transitions = Transitions(K, self._constraint)
 		for k in range(K):
 			transitions._transitions[k] = self._start_transitions[k]
@@ -327,7 +328,7 @@ class TransitionsEMS(object):
 			Assumes the constraints are the same.
 		"""
 		assert isinstance(transitions, TransitionsEMS), "Input transitions have to be of type TransitionsEMS"
-		assert self._K == transitions._K, f"Input transition have to have max_order {self._K}"
+		assert self.K == transitions.K, f"Input transition have to have max_order {self.K}"
 		combined = _deepcopy(self)
 		for k in transitions.orders():
 			for hist in transitions._start_transitions[k]:

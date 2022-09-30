@@ -126,22 +126,31 @@ class HOG(object):
 		self.node_emissions = BayesianEmissionModel(node_to_group, emissions_alpha_0) #: p(n_{l}|c_{l})			#===> another dirichet for every cluster
 
 	def loglh_path(self,path, number_of_instances = 1): 
-		node_counters = _Counter(path)*number_of_instances
-		transitions = Transitions(self.HOGDynamics._K)
+		node_counters = _Counter(path)
+		if number_of_instances != 1:
+			for k in node_counters:
+				node_counters[k]*=number_of_instances
+		transitions = Transitions(self.HOGDynamics.K)
 		transitions.add_path(path, number_of_instances = number_of_instances)
-		return self.likelihood(transitions,node_counters)
+		transitions = transitions.relabel_nodes(self.node_emissions.node_to_group)
+		return self.loglh_transitions(transitions,node_counters)
 
 	def loglh_paths(self,paths): 
 		node_counters = _Counter()
 		for length in paths.lengths():
 			for path in paths.paths_of_length(length):
-				node_counters +=  _Counter(path)*paths.path_counter(path)  #self.observe_path(path, number_of_instances = paths.path_counter(path))
+				c = _Counter(path)
+				n_of_i = paths.path_counter(path)
+				if n_of_i != 1:
+					for k in c:
+						c[k]*=n_of_i
+				node_counters +=  c
 
-		transitions = Transitions(self.HOGDynamics._K)
+		transitions = Transitions(self.HOGDynamics.K)
 		transitions.add_paths(paths)
 		transitions = transitions.relabel_nodes(self.node_emissions.node_to_group)
 
-		return self.likelihood(transitions, node_counters)
+		return self.loglh_transitions(transitions, node_counters)
 
 	def loglh_transitions(self, group_transitions, node_counters): #for model-selection
 		return self.HOGDynamics._loglh_transitions(group_transitions) + self.node_emissions.loglh_emissions(node_counters)

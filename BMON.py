@@ -37,7 +37,7 @@ class BayesMultiOrderNetwork(object):
 
 		self._constraint = constraint
 		# defines the max order that we care about
-		self._max_order = max_order
+		self.K = max_order
 		
 		self._alpha_0 = alpha_0
 		self.safe_mode = safe_mode
@@ -51,9 +51,9 @@ class BayesMultiOrderNetwork(object):
 			creates transitions from paths and injests them.
 		"""
 		if self.safe_mode:
-			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+			transitions = _Transitions(max_order = self.K,constraint_for_safety= self._constraint)
 		else:
-			transitions = _Transitions(max_order = self._max_order)
+			transitions = _Transitions(max_order = self.K)
 		transitions.add_paths(paths)
 		self.observe_transitions(transitions)
 
@@ -62,9 +62,9 @@ class BayesMultiOrderNetwork(object):
 			creates transitions using this one path and injests them.
 		"""
 		if self.safe_mode:
-			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+			transitions = _Transitions(max_order = self.K,constraint_for_safety= self._constraint)
 		else:
-			transitions = _Transitions(max_order = self._max_order)
+			transitions = _Transitions(max_order = self.K)
 		transitions.add_path(path, number_of_instances = number_of_instances)
 		self.observe_transitions(transitions)
 	
@@ -79,9 +79,9 @@ class BayesMultiOrderNetwork(object):
 			returns the expected loglikelihood of paths
 		"""
 		if self.safe_mode:
-			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+			transitions = _Transitions(max_order = self.K,constraint_for_safety= self._constraint)
 		else:
-			transitions = _Transitions(max_order = self._max_order)
+			transitions = _Transitions(max_order = self.K)
 		transitions.add_paths(paths)
 		return self._loglh_transitions(transitions)
 
@@ -93,9 +93,9 @@ class BayesMultiOrderNetwork(object):
 			returns the expected loglikelihood of a path
 		"""
 		if self.safe_mode:
-			transitions = _Transitions(max_order = self._max_order,constraint_for_safety= self._constraint)
+			transitions = _Transitions(max_order = self.K,constraint_for_safety= self._constraint)
 		else:
-			transitions = _Transitions(max_order = self._max_order)
+			transitions = _Transitions(max_order = self.K)
 		transitions.add_path(path)
 		return self._loglh_transitions(transitions)
 
@@ -195,14 +195,14 @@ class BayesMultiOrderNetwork(object):
 		return float(sum_loggamma_ai_xi - _log_gamma(sum_a+sum_x) - sum_loggamma_ai + _log_gamma(sum_a))
 
 	def _get_alpha(self, history, future):
-		assert len(history) <= self._max_order, "History {} too long. It can be at most {} long.".format(history, self._max_order)
+		assert len(history) <= self.K, "History {} too long. It can be at most {} long.".format(history, self.K)
 		n_path = self._evidence.get_transition_counter(history, future) 
 		alpha = self._alpha_0 + n_path
 		assert alpha >= 0, "Alpha should be non-negative"
 		return alpha
 
 	def adjacency_matrix(self, order):
-		assert order<=self._max_order, "Order has to be at most max_order. order = "+str(order)
+		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
 		assert order>0, "Order has to be larger than 0. order = "+str(order)		
 
 		hon_node_to_index = _defaultdict(lambda:-1)
@@ -234,7 +234,7 @@ class BayesMultiOrderNetwork(object):
 		return A, hon_node_to_index, index_to_hon_node
 
 	def transition_matrix(self, order):
-		assert order<=self._max_order, "Order has to be at most max_order. order = "+str(order)
+		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
 		assert order>0, "Order has to be larger than 0. order = "+str(order)		
 
 		hon_node_to_index = _defaultdict(lambda:-1)
@@ -281,7 +281,7 @@ class BayesMultiOrderNetwork(object):
 			return (futures, probabilities)
 
 		for i in range(l+1):
-			hist = path[-self._max_order:]
+			hist = path[-self.K:]
 			futures, probs = futures_and_probabilities(hist)
 			# print(futures)
 			# print(probs)
@@ -337,11 +337,11 @@ class BayesMultiOrderNetwork(object):
 		return H
 
 	# def relabel_nodes(self, node_to_label):
-	# 	relabeled_evidence = {k:self._evidence[k].relabel_nodes(node_to_label) for k in range(self._max_order)}
+	# 	relabeled_evidence = {k:self._evidence[k].relabel_nodes(node_to_label) for k in range(self.K)}
 	# 	relabeled_constraint = relabeled_evidence[min(self._evidence)]._constraint
 	# 	relabeled_model = BayesMultiOrderNetwork(
 	# 		nodes = set(node_to_label.values()),
-	# 		max_order = self._max_order, 
+	# 		max_order = self.K, 
 	# 		alpha_0= self._alpha_0,
 	# 		constraint=relabeled_constraint, 
 	# 	)
