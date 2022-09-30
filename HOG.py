@@ -1,5 +1,4 @@
-from pyclbr import Class
-from BMON import BayesMultiOrderNetwork
+from bmon import BayesMultiOrderNetwork
 from transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
 from collections import Counter as _Counter
 from collections import defaultdict as _defaultdict
@@ -196,10 +195,18 @@ class EmissionModel(object):
 	"""Frozen Emmision Model"""
 	def __init__(self, node_to_group):
 		self.node_to_group = node_to_group
+		self.nodes = list(node_to_group.keys())
+		self.n_nodes = len(self.nodes)
 	
-	def import_emission_probabilities(self, group_to_node_to_probabilities:dict):
-		self.group_to_node_to_probabilities = group_to_node_to_probabilities
+	def import_emission_probabilities(self, group, node_to_probabilities:dict):
+		assert set(node_to_probabilities.keys()) == {n for n,g in self.node_to_group.items() if g == group}, "mismatch between nodes."
+		self.group_to_node_to_probabilities[group] = node_to_probabilities
 	
+	def emit(self,group):
+		nodes = list(self.group_to_node_to_probabilities[group].keys())
+		p = [self.group_to_node_to_probabilities[group][n] for n in nodes]
+		return _np.random.choice(self.nodes, p =p)
+
 	
 
 # class HOG(object):
