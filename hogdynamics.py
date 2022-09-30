@@ -161,7 +161,7 @@ class BayesianEmissionModel():
 
 class HOG(object):
 	"""
-	Higher Order Groups (HOGs)
+		Higher Order Groups (HOGs)
 	"""
 	def __init__(self, group_K, group_constraint, node_to_group, group_alpha_0 =1, emissions_alpha_0 = 1):
 		self.HOGDynamics = BayesMultiOrderNetwork(group_K,group_constraint, group_alpha_0)  #: p(c_{l}| c_{l-k},..., c_{l-1}) # ===> BMON

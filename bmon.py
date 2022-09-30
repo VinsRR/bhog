@@ -62,7 +62,6 @@ class MultiOrderNetwork(object):
 				)
 			)
 		return path
-
 	
 class BayesMultiOrderNetwork(object):
 	"""
@@ -450,9 +449,6 @@ class BayesMultiOrderNetwork(object):
 		H = log_B_a + (sum_a - n)*_digamma(sum_a) - sum_ai_digamma_ai
 		return H
 
-
-
-
 def opt_order_bayes_factors(paths, max_order, nodes, eps = 150, stationary = None, constraint = None, alpha_0 = 1):
 	"""
 		opt_order is the largest order that is eps times more likely 
@@ -481,8 +477,6 @@ def opt_order_bayes_factors(paths, max_order, nodes, eps = 150, stationary = Non
 		if opt:
 			opt_order = order
 	return opt_order, log_lh
-
-
 
 def probability_of_orders(log_lh):
 	"""
