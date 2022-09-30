@@ -94,3 +94,57 @@ def test_TransitionsEMS_relabeling_no_constraint():
     node_to_label = {"A":"P","B":"P","C":"P", "D":"Q", "E":"Q" , "F":"Q"}
     T_relabled = T.relabel_nodes(node_to_label)
     assert compare_dicts_of_dicts(T_relabled._stationary_transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
+
+
+
+def test_Transitions_relabeling():
+    gt_relabeled_dict = {0:  {(): {'P': 1}},
+            1: {('P',): {'P': 1}},
+            2: {('P', 'P'): {'P': 1, 'Q': 1},
+                ('P', 'Q'): {'Q': 1},
+                ('Q', 'Q'): {'Q': 1}}}
+    # constraint = NetworkConstraint(nodes = set(list("ABCDEF")), edges=list(combinations(list("ABCDEF"),2)))
+    T = Transitions(2) #, constraint_for_safety=constraint)
+    p = tuple(list("ABCDEF"))
+    T.add_path(p)
+    node_to_label = {"A":"P","B":"P","C":"P", "D":"Q", "E":"Q" , "F":"Q"}
+    T_relabled = T.relabel_nodes(node_to_label)
+    assert compare_dicts_of_dicts(T_relabled._transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
+
+
+
+from HOG import BayesianEmissionModel
+from collections import Counter
+from scipy.special import loggamma
+import numpy as np
+def lnbeta_multivariate(x):
+    return np.sum(loggamma(x)) - loggamma(np.sum(x))
+
+def test_BEM_loglh():
+    BEM = BayesianEmissionModel(dict(zip("abcdef","000111")))
+    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(np.array([1,2,3])) - lnbeta_multivariate(np.array([1,1,1])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(np.array([1,2,3])) + lnbeta_multivariate(np.array([1,1,2])) - 2*lnbeta_multivariate(np.array([1,1,1])), "error in BEM loglh calculation"
+
+    BEM.observe_emissions(Counter("a"))
+    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,2])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,1])), "error in BEM loglh calculation"
+
+    BEM.observe_emissions(Counter("ee"))
+    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,2])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,2])) + lnbeta_multivariate(np.array([1,2,3])) - lnbeta_multivariate(np.array([1,1,3])), "error in BEM loglh calculation"
+
+
+def test_BEM_observe_path():
+    BEM = BayesianEmissionModel(dict(zip("abdef","00111")))
+    BEM.observe_path(tuple(list("abde")),3)
+    assert isclose(BEM.loglh_emissions(Counter("aab")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])),rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
+    assert isclose(BEM.loglh_emissions(Counter("aabe")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])) +lnbeta_multivariate(np.array([4,5,1])) - lnbeta_multivariate(np.array([4,4,1])) ,rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
+
+from paths import Paths
+def test_BEM_observe_paths():
+    BEM = BayesianEmissionModel(dict(zip("abdef","00111")))
+    paths = Paths()
+    paths.add_path(tuple(list("abde")),3)
+    BEM.observe_paths(paths)
+    assert isclose(BEM.loglh_emissions(Counter("aab")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])),rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
+    assert isclose(BEM.loglh_emissions(Counter("aabe")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])) +lnbeta_multivariate(np.array([4,5,1])) - lnbeta_multivariate(np.array([4,4,1])) ,rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
