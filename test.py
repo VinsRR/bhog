@@ -1,5 +1,6 @@
 import numpy as np
 from scipy.special import loggamma
+import scipy.sparse as _sparse
 
 from math import isclose
 
@@ -9,8 +10,8 @@ from collections import Counter
 
 from paths import Paths
 from constraint import Constraint, NetworkConstraint
-from bmon import BayesMultiOrderNetwork
-from hogdynamics import HOG, BayesianEmissionModel
+from bmon import BayesMultiOrderNetwork, MultiOrderNetwork
+from hogdynamics import HOG, BayesianEmissionModel, EmissionModel
 from transition_counts import *
 
 def test_BMON():
@@ -31,26 +32,37 @@ def test_BMON():
         assert isclose(loglh,seed_result[random_seed], rel_tol=1e-9, abs_tol=0.0), "Wrong log-likelihood"
 
 def compare_dicts_of_dicts(f_d,d):
-     res = True
-     for i in f_d:
-         for j in f_d[i]:
+    for i in f_d:
+        for j in f_d[i]:
+            assert isclose(
+                f_d[i][j],
+                d[i][j],
+                rel_tol=1e-9, abs_tol=0.0), f"first index {i}, second index {j}, function calculated {f_d[i][j]}, output should be {d[i][j]}"
+    for i in d:
+        for j in d[i]:
+            assert isclose(
+                f_d[i][j],
+                d[i][j],
+                rel_tol=1e-9, abs_tol=0.0), f"first index {i}, second index {j}, function calculated {f_d[i][j]}, output should be {d[i][j]}"
+    return True
+
+def compare_dicts_of_dicts_of_dicts(f_d,d):
+    for i in f_d:
+        for j in f_d[i]:
             for k in f_d[i][j]:
-                case = f_d[i][j][k]==d[i][j][k]
-                res = res and case
-                if not case:
-                    print("first index {}, second index {}".format(i,j))
-                    print("function calculated ", f_d[i][j])
-                    print("output should be ", d[i][j])
-     for i in d:
-         for j in d[i]:
+                assert isclose(
+                    f_d[i][j][k],
+                    d[i][j][k],
+                    rel_tol=1e-9, abs_tol=0.0), f"first index {i}, second index {j}, third index {k}, function calculated {f_d[i][j][k]}, output should be  {d[i][j][k]}"
+        
+    for i in d:
+        for j in d[i]:
             for k in d[i][j]:
-                case = f_d[i][j][k]==d[i][j][k]
-                res = res and case
-                if not case:
-                    print("first index {}, second index {}".format(i,j))
-                    print("function calculated ", f_d[i][j])
-                    print("output should be ", d[i][j])
-     return res
+                assert isclose(
+                    f_d[i][j][k],
+                    d[i][j][k],
+                    rel_tol=1e-9, abs_tol=0.0), f"first index {i}, second index {j}, third index {k}, function calculated {f_d[i][j][k]}, output should be  {d[i][j][k]}"
+    return True
 
 def test_TransitionsEMS_relabeling_network_constraint():
     gt_relabeled_dict = {0:  {(): {'P': 3, 'Q': 3}},
@@ -64,7 +76,7 @@ def test_TransitionsEMS_relabeling_network_constraint():
     T.add_path(p)
     node_to_label = {"A":"P","B":"P","C":"P", "D":"Q", "E":"Q" , "F":"Q"}
     T_relabled = T.relabel_nodes(node_to_label)
-    assert compare_dicts_of_dicts(T_relabled._stationary_transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
+    assert compare_dicts_of_dicts_of_dicts(T_relabled._stationary_transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
 
 def test_TransitionsEMS_relabeling_constraint():
     gt_relabeled_dict = {0:  {(): {'P': 3, 'Q': 3}},
@@ -78,7 +90,7 @@ def test_TransitionsEMS_relabeling_constraint():
     T.add_path(p)
     node_to_label = {"A":"P","B":"P","C":"P", "D":"Q", "E":"Q" , "F":"Q"}
     T_relabled = T.relabel_nodes(node_to_label)
-    assert compare_dicts_of_dicts(T_relabled._stationary_transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
+    assert compare_dicts_of_dicts_of_dicts(T_relabled._stationary_transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
 
 def test_TransitionsEMS_relabeling_no_constraint():
     gt_relabeled_dict = {0:  {(): {'P': 3, 'Q': 3}},
@@ -91,7 +103,7 @@ def test_TransitionsEMS_relabeling_no_constraint():
     T.add_path(p)
     node_to_label = {"A":"P","B":"P","C":"P", "D":"Q", "E":"Q" , "F":"Q"}
     T_relabled = T.relabel_nodes(node_to_label)
-    assert compare_dicts_of_dicts(T_relabled._stationary_transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
+    assert compare_dicts_of_dicts_of_dicts(T_relabled._stationary_transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
 
 def test_Transitions_relabeling():
     gt_relabeled_dict = {0:  {(): {'P': 1}},
@@ -105,7 +117,7 @@ def test_Transitions_relabeling():
     T.add_path(p)
     node_to_label = {"A":"P","B":"P","C":"P", "D":"Q", "E":"Q" , "F":"Q"}
     T_relabled = T.relabel_nodes(node_to_label)
-    assert compare_dicts_of_dicts(T_relabled._transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
+    assert compare_dicts_of_dicts_of_dicts(T_relabled._transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
 
 def lnbeta_multivariate(x):
     return np.sum(loggamma(x)) - loggamma(np.sum(x))
@@ -243,4 +255,225 @@ def test_HOG_4():
         )
     
     assert isclose(manually_computed,computed_by_hog, rel_tol=1e-9, abs_tol=0.0), "Wrong log-likelihood"
+
+def test_bmon_adjacency_matrices():
+    nodes = set("123")
+    edges = permutations(nodes,2)
+    constraint = NetworkConstraint(
+        nodes = nodes, 
+        edges = edges)
+
+    bmon = BayesMultiOrderNetwork(max_order =2, constraint=constraint)
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(2)
+    for combi3 in combinations(nodes,3):
+        start = combi3[:2]
+        end = combi3[2]
+        if start[0] == start[1]:
+            assert start not in hon_node_to_index, "this history should not be in the matrix, because it is impossible by the constraint."
+        else:
+            assert A[hon_node_to_index[start],node_to_index[end]] == 1*(end != start[1]), f"starting HON node {start}, ending node{end}."
+    
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(2)
+    for combi3 in combinations(nodes,3):
+        start = combi3[:2]
+        end = combi3[2]
+        if start[0] == start[1]:
+            assert start not in hon_node_to_index, "this history should not be in the matrix, because it is impossible by the constraint."
+        else:
+            assert A[hon_node_to_index[start],node_to_index[end]] == 0, f"all should be zero."
+    
+    
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(1)
+    for combi2 in combinations(nodes,2):
+        start = combi2[:1]
+        end = combi3[1]
+        assert A[hon_node_to_index[start],node_to_index[end]] == 1*(end != start[0]), f"starting HON node {start}, ending node{end}."
+    
+
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(1)
+    for combi2 in combinations(nodes,2):
+        start = combi2[:1]
+        end = combi3[1]
+        assert A[hon_node_to_index[start],node_to_index[end]] == 0, "all should be one in order zero."
+    
+    
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(0)    
+    assert np.all(A.data == np.zeros(len(nodes))), "all should be zero in order zero."
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(0)
+    assert np.all(A.data == np.ones(len(nodes))), "all should be one in order zero."
+
+    paths = Paths()
+    paths.add_path(tuple("123"))
+    bmon.observe_paths(paths)
+
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(2)
+    for combi3 in combinations(nodes,3):
+        start = combi3[:2]
+        end = combi3[2]
+        if start[0] == start[1]:
+            assert start not in hon_node_to_index, "this history should not be in the matrix, because it is impossible by the constraint."
+        elif start == ("1","2") and end =="3":
+            assert A[hon_node_to_index[start],node_to_index[end]] == 2
+        else:
+            assert A[hon_node_to_index[start],node_to_index[end]] == 1*(end != start[1]), f"starting HON node {start}, ending node{end}."
+    
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(2)
+    for combi3 in combinations(nodes,3):
+        start = combi3[:2]
+        end = combi3[2]
+        if start[0] == start[1]:
+            assert start not in hon_node_to_index, "this history should not be in the matrix, because it is impossible by the constraint."
+        elif start == ("1","2") and end =="3":
+            assert A[hon_node_to_index[start],node_to_index[end]] == 1
+        else:
+            assert A[hon_node_to_index[start],node_to_index[end]] == 0, f"all should be zero."
+    
+    
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(1)
+    for combi2 in combinations(nodes,2):
+        start = combi2[:1]
+        end = combi3[1]
+        if start == ("1",) and end =="2":
+            assert A[hon_node_to_index[start],node_to_index[end]] == 2
+        else:
+            assert A[hon_node_to_index[start],node_to_index[end]] == 1*(end != start[0]), f"starting HON node {start}, ending node{end}."
+    
+
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(1)
+    for combi2 in combinations(nodes,2):
+        start = combi2[:1]
+        end = combi3[1]
+        if start == ("1",) and end =="2":
+            assert A[hon_node_to_index[start],node_to_index[end]] == 1
+        else:
+            assert A[hon_node_to_index[start],node_to_index[end]] == 0, "all these should be one in order zero."
+    
+    
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(0)
+    assert A[hon_node_to_index[tuple()],node_to_index["1"]] == 1, "the one we observed."
+    assert np.all(A[:,[i for n,i in node_to_index.items() if n!="1"]] == np.zeros(len(nodes)-1)), "all should be zero in order zero."
+    A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(0)
+    assert A[hon_node_to_index[tuple()],node_to_index["1"]] == 2, "the one we observed."
+    assert  np.all(A[:,[i for n,i in node_to_index.items() if n!="1"]] == np.ones(len(nodes)-1)), "all should be one in order zero."
+
+def test_MON_import_Tmat():
+    nodes = list("123")
+    mon = MultiOrderNetwork(2,nodes = nodes)
+    Tmat = _sparse.csr_matrix(
+        [[0.08436187, 0.        , 0.91563813],
+         [0.71299827, 0.28700173, 0.        ],
+         [0.        , 0.53470288, 0.46529712],
+         [0.95541535, 0.04458465, 0.        ],
+         [0.        , 0.83058275, 0.16941725],
+         [0.1913661 , 0.        , 0.8086339 ]]
+    )
+    h2i = {('1', '3'): 0, ('1', '2'): 1, ('3', '1'): 2, ('3', '2'): 3, ('2', '1'): 4, ('2', '3'): 5}
+    n2i = {'1': 0, '3': 1, '2': 2}
+    mon.import_Tmat(2,Tmat,h2i,n2i)
+    print(nodes)
+    res = [[0.08436187, 0.91563813, 0.        ],
+           [0.71299827, 0.        , 0.28700173],
+           [0.        , 0.46529712, 0.53470288],
+           [0.95541535, 0.        , 0.04458465],
+           [0.        , 0.16941725, 0.83058275],
+           [0.1913661 , 0.8086339 , 0.        ]]
+    assert np.all(mon.Tmats[2].todense() == res), "something about importing a transition matrix."
+
+def test_MON_from_BMON():
+    nodes = set("123")
+    edges = permutations(nodes,2)
+    constraint = NetworkConstraint(
+        nodes = nodes, 
+        edges = edges)
+
+    bmon = BayesMultiOrderNetwork(max_order =2, constraint=constraint)
+    
+    paths = Paths()
+    paths.add_path(tuple("123"))
+    bmon.observe_paths(paths)
+
+    mon = bmon.sample_MON()
+    mon = bmon.generate_MON_BaCon()
+    for i in "123":
+        if i == "1":
+            assert isclose(
+                mon.Tmats[0][mon.hon_node_to_id[0][tuple()],mon.node_to_id[i]], 
+                0.5,
+                rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+        else:
+            assert isclose(
+                mon.Tmats[0][mon.hon_node_to_id[0][tuple()],mon.node_to_id[i]],
+                0.25,
+                rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+
+    for i in "123":
+        for j in "123":
+            if i == "1":
+                if j == "2":
+                    assert isclose(
+                        mon.Tmats[1][mon.hon_node_to_id[1][(i,)],mon.node_to_id[j]], 
+                        2/3, 
+                        rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+                elif j== "3":
+                    assert isclose(
+                        mon.Tmats[1][mon.hon_node_to_id[1][(i,)],mon.node_to_id[j]], 
+                        1/3, 
+                        rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+                else:
+                    assert isclose(
+                        mon.Tmats[1][mon.hon_node_to_id[1][(i,)],mon.node_to_id[j]],
+                        0, 
+                        rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+            elif i==j:
+                assert isclose(
+                    mon.Tmats[1][mon.hon_node_to_id[1][(i,)],mon.node_to_id[j]],
+                    0,
+                    rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+            else:
+                
+                assert isclose(
+                    mon.Tmats[1][mon.hon_node_to_id[1][(i,)],mon.node_to_id[j]],
+                    0.5,
+                    rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+    for i in permutations("123",2):
+        for j in "123":
+            if i == ("1","2"):
+                if j == "3":
+                    assert isclose(
+                        mon.Tmats[2][mon.hon_node_to_id[2][i],mon.node_to_id[j]], 
+                        2/3, 
+                        rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+                elif j== "1":
+                    assert isclose(
+                        mon.Tmats[2][mon.hon_node_to_id[2][i],mon.node_to_id[j]], 
+                        1/3, 
+                        rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+                else:
+                    assert isclose(
+                        mon.Tmats[2][mon.hon_node_to_id[2][i],mon.node_to_id[j]], 
+                        0, 
+                        rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+            elif i[1]==j:
+                assert isclose(
+                    mon.Tmats[2][mon.hon_node_to_id[2][i],mon.node_to_id[j]], 
+                    0, 
+                    rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+            else:
+                assert isclose(
+                    mon.Tmats[2][mon.hon_node_to_id[2][i],mon.node_to_id[j]], 
+                    0.5, 
+                    rel_tol=1e-9, abs_tol=0.0), "Wrong probability."
+
+def test_EmissionModel():
+    em = EmissionModel(dict(zip("abc", "007")))
+
+def test_EmissionModel_from_BEM():
+    bem = BayesianEmissionModel( dict(zip("abc", "007")))
+    
+    bem.observe_path(tuple("ac"))
+    bem.generate_emission_model_sample()
+    em = bem.generate_emission_model_expectation()
+    res = {'0': {'a': 0.6666666666666666, 'b': 0.3333333333333333}, '7': {'c': 1.0}}
+    assert compare_dicts_of_dicts(em.group_to_node_to_probabilities,res)
+    
 

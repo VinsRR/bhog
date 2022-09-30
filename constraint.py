@@ -1,6 +1,8 @@
 from copy import deepcopy
 from collections import defaultdict as _defaultdict
-from itertools import combinations_with_replacement
+import numpy as _np
+import scipy.sparse as _sparse
+
 
 
 
@@ -121,10 +123,10 @@ class Constraint():
 
 
 	def iterate_possible_histories(self,order):
+		if order == 0:
+			return [tuple()]
 		if order == 1:
 			return {(v,) for v in self._nodes}
-		# if order == 2:
-		# 	return self._edges
 		return self.all_paths_of_length(order-1) 
 	
 	def adjacency_matrix(self, order, node_to_index= None):
@@ -145,9 +147,9 @@ class Constraint():
 
 				node_from.append(node_to_index[node_1])
 				node_to.append(  node_to_index[node_2])
-		value = np.repeat(1, len(node_from))
+		value = _np.repeat(1, len(node_from))
 		shape = (len(node_to_index), len(node_to_index))
-		A = _sparse.coo_matrix((value, (node_from, node_to)), shape=shape).tocsr()
+		A = _sparse.csr_matrix((value, (node_from, node_to)), shape=shape)
 		return A, node_to_index
 
 	def relabel_nodes(self, node_to_label):
@@ -181,15 +183,6 @@ class NetworkConstraint(Constraint):
 		else:
 			return list(self._successors[hist[-1]])
 
-	# def iterate_possible_histories_network(self,order):
-	# 	if order == 1:
-	# 		return self._nodes
-	# 	if order == 2:
-	# 		return self._edges
-	# 	else:
-	# 		return k_plus_dk_null_topology(self._edges, order - 2)
-
-
 	def relabel_nodes(self, node_to_label):
 		new_edges = set()
 		for source,target in self._edges:
@@ -203,17 +196,4 @@ class NetworkConstraint(Constraint):
 		else:
 			return False
 
-
-# def k_plus_dk_null_topology(k_paths,dk):
-# 	e_prev = k_paths
-# 	for _ in range(dk):
-# 		e_next = []
-# 		for i in range(len(e_prev)):
-# 			e1 = e_prev[i]
-# 			for j in range(len(e_prev)):
-# 				e2 = e_prev[j]
-# 				if e1[1:] == e2[0:-1]:
-# 					e_next.append(e1 + (e2[-1],))
-# 		e_prev = e_next
-# 	return e_next
 

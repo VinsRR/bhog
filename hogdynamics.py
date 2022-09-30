@@ -1,4 +1,4 @@
-from bmon import BayesMultiOrderNetwork
+from bmon import BayesMultiOrderNetwork, MultiOrderNetwork
 from transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
 from collections import Counter as _Counter
 from collections import defaultdict as _defaultdict
@@ -8,6 +8,31 @@ from scipy.sparse import csr_matrix
 import numpy as _np
 
 from functools import lru_cache as _lru_cache
+
+
+
+
+class EmissionModel(object):
+	"""Frozen Emmision Model"""
+	def __init__(self, node_to_group):
+		self.node_to_group = node_to_group
+		self.nodes = list(node_to_group.keys())
+		self.groups = list(self.node_to_group.values())
+
+		self.n_nodes = len(self.nodes)
+		self.group_to_node_to_probabilities = {}
+	
+	def import_emission_probabilities(self, group, node_to_probabilities:dict):
+		assert group in self.groups, "group?"
+		assert set(node_to_probabilities.keys()) == {n for n,g in self.node_to_group.items() if g == group}, "mismatch between nodes."
+		
+		self.group_to_node_to_probabilities[group] = node_to_probabilities
+	
+	def emit(self,group):
+		nodes = list(self.group_to_node_to_probabilities[group].keys())
+		p = [self.group_to_node_to_probabilities[group][n] for n in nodes]
+		return _np.random.choice(nodes, p =p)
+
 
 class BayesianEmissionModel():
 	def __init__(self, node_to_group, alpha_0 = 1):
@@ -100,7 +125,8 @@ class BayesianEmissionModel():
 
 		return float(sum_loggamma_ai_xi - _log_gamma(sum_a+sum_x) - sum_loggamma_ai + _log_gamma(sum_a))
 
-	def _get_alpha(self, group_id, node): # group_d in input as it wou;d be necessary to use different 1/n priors
+	def _get_alpha(self, group_id, node): 
+		# group_d in input as it would be necessary to use 1/n priors
 		n_path = self._evidence[node]
 		alpha = self._alpha_0 + n_path
 		assert alpha >= 0, "Alpha should be non-negative"
@@ -114,7 +140,23 @@ class BayesianEmissionModel():
 		alphas = [self._get_alpha(group, node) for node in nodes]
 		ps = _np.random.dirichlet(alphas)
 		return _np.random.choice(nodes, p=ps)
+	
+	def generate_emission_model_sample(self):
+		em = EmissionModel(self.node_to_group)
+		for g in self.group_to_node:
+			ps = _np.random.dirichlet([self._get_alpha(g,n) for n in self.group_to_node[g]])
+			p = {n:prob for n,prob in zip(self.group_to_node[g],ps)}
+			em.import_emission_probabilities(group=g, node_to_probabilities=p)
+		return em
 
+	def generate_emission_model_expectation(self):
+		em = EmissionModel(self.node_to_group)
+		for g in self.group_to_node:
+			ps = _np.array([self._get_alpha(g,n) for n in self.group_to_node[g]])
+			ps = ps/ps.sum()
+			p = {n:prob for n,prob in zip(self.group_to_node[g],ps)}
+			em.import_emission_probabilities(group=g, node_to_probabilities=p)
+		return em
 
 
 class HOG(object):
@@ -155,66 +197,6 @@ class HOG(object):
 	def loglh_transitions(self, group_transitions, node_counters): #for model-selection
 		return self.HOGDynamics._loglh_transitions(group_transitions) + self.node_emissions.loglh_emissions(node_counters)
 
-
-class MON(object):
-	"""Multi-order network model"""
-	def __init__(self, max_order, nodes):
-		self.max_order = max_order
-		self.nodes = nodes
-		self.n_nodes = len(self.nodes)
-		self.Tmats = {
-			i:csr_matrix(shape=(self.n_nodes**i, self.n_nodes )) 
-			for i in range(self.max_order+1)
-		}
-		self.hon_node_to_id = {
-			i:{} for i in range(self.max_order+1)
-		}
-
-	def import_Tmat(self, order, Tmat:csr_matrix, hon_node_to_id, node_to_id):
-		"""
-			imports a rectangular transition matrix (csr).
-			it keeps the hon_node_to_id (row order), but reodreds the columns, 
-			to be in the order of self.nodes
-		"""
-		assert order<=self.max_order
-		assert isinstance(Tmat, csr_matrix)
-
-		places = _np.array(
-    		[node_to_id[self.nodes[i]]
-			for i in range(Tmat.shape[1]) ]
-			)
-		self.Tmats[order] = Tmat[:,places][:]
-		self.hon_node_to_id[order] = hon_node_to_id
-	
-	def generate_path(self,length):
-		path = []
-		for i in range(length):
-			order = min(self.max_order, i)
-			hist = tuple(path[-order:])
-			path.append( 
-				_np.random.choice( 
-					self.nodes, 
-					p = self.Tmats[order][self.hon_node_to_id[hist]]
-				)
-			)
-		return path
-
-
-class EmissionModel(object):
-	"""Frozen Emmision Model"""
-	def __init__(self, node_to_group):
-		self.node_to_group = node_to_group
-		self.nodes = list(node_to_group.keys())
-		self.n_nodes = len(self.nodes)
-	
-	def import_emission_probabilities(self, group, node_to_probabilities:dict):
-		assert set(node_to_probabilities.keys()) == {n for n,g in self.node_to_group.items() if g == group}, "mismatch between nodes."
-		self.group_to_node_to_probabilities[group] = node_to_probabilities
-	
-	def emit(self,group):
-		nodes = list(self.group_to_node_to_probabilities[group].keys())
-		p = [self.group_to_node_to_probabilities[group][n] for n in nodes]
-		return _np.random.choice(self.nodes, p =p)
 
 	
 

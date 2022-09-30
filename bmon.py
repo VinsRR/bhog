@@ -5,6 +5,7 @@ from copy import deepcopy as _deepcopy
 from scipy.special import loggamma as _log_gamma
 from scipy.special import gammainc as _gammainc
 import scipy.sparse as _sparse
+from sklearn.preprocessing import normalize
 
 from transition_counts import Transitions as _Transitions
 from transition_counts import TransitionsEMS as _TransitionsEMS
@@ -14,12 +15,54 @@ from functools import lru_cache as _lru_cache
 
 #################################################################################################
 #########################################               #########################################
-#########################################     B-MON     #########################################
+#########################################     B-MultiOrderNetwork     #########################################
 #########################################               #########################################
 #################################################################################################
 
 def log(x):
 	return _np.log(x)
+
+class MultiOrderNetwork(object):
+	"""Multi-order network model"""
+	def __init__(self, max_order, nodes):
+		self.max_order = max_order
+		self.nodes = list(nodes)
+		self.node_to_id = {n:i for i,n in enumerate(self.nodes)}
+		self.n_nodes = len(self.nodes)
+		self.Tmats = {i:None for i in range(self.max_order+1)}
+		self.hon_node_to_id = {
+			i:{} for i in range(self.max_order+1)
+		}
+
+	def import_Tmat(self, order, Tmat:_sparse.csr_matrix, hon_node_to_id, node_to_id):
+		"""
+			imports a rectangular transition matrix (csr).
+			it keeps the hon_node_to_id (row order), but reodreds the columns, 
+			to be in the order of self.nodes
+		"""
+		assert order<=self.max_order
+		assert isinstance(Tmat, _sparse.csr_matrix)
+
+		places = _np.array(
+    		[node_to_id[self.nodes[i]]
+			for i in range(Tmat.shape[1]) ]
+			)
+		self.Tmats[order] = Tmat[:,places][:]
+		self.hon_node_to_id[order] = hon_node_to_id
+	
+	def generate_path(self,length):
+		path = []
+		for i in range(length):
+			order = min(self.max_order, i)
+			hist = tuple(path[-order:])
+			path.append( 
+				_np.random.choice( 
+					self.nodes, 
+					p = self.Tmats[order][self.hon_node_to_id[hist]]
+				)
+			)
+		return path
+
 	
 class BayesMultiOrderNetwork(object):
 	"""
@@ -201,75 +244,146 @@ class BayesMultiOrderNetwork(object):
 		assert alpha >= 0, "Alpha should be non-negative"
 		return alpha
 
-	def adjacency_matrix(self, order):
+	def adjacency_matrix_observations(self, order):
+		"""
+		input:
+			order: int
+		output:
+			matrix:csr_matrix
+				of shape=(m,n) where m is the number 
+				of hon nodes, and n is the number of nodes
+
+			hon_node_to_row_index:
+				dictionary mapping hon_nodes (tuples) to 
+				row indexes.
+			node_to_col_index:
+				dictionary mapping nodes to columns indexes.
+		"""
+
 		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
-		assert order>0, "Order has to be larger than 0. order = "+str(order)		
+		assert order>=0, f"Order has to be nonnegative. order = {order}"		
 
-		hon_node_to_index = _defaultdict(lambda:-1)
-		index_to_hon_node = {}
-		index = 0
+		hon_node_to_index = {}
+		index_hon = 0
 
-		node_to = []
-		node_from = []
+		node_to_index = {n:i for i,n in enumerate(self._constraint._nodes)}
+		
+		target = []
+		source = []
 		value = []
 		for hist in self._constraint.iterate_possible_histories(order):
+			if hist not in hon_node_to_index:
+				hon_node_to_index[hist] = index_hon
+				index_hon += 1
 			for future in self._constraint.future_of(hist):
-				node_2 = (*hist[1:], future)
-				# update_maps
-				if hon_node_to_index[hist] == -1:
-					hon_node_to_index[hist] = index
-					index_to_hon_node[index] = hist
-					index += 1
-				if hon_node_to_index[node_2] == -1: 
-					hon_node_to_index[node_2] = index
-					index_to_hon_node[index] = node_2
-					index += 1
-				node_from.append(hon_node_to_index[hist])
-				node_to.append(hon_node_to_index[node_2])
+				source.append(hon_node_to_index[hist])
+				target.append(node_to_index[future])
+				value.append(self._evidence.get_transition_counter(hist,future))
+
+		shape = (index_hon, len(self._constraint._nodes))
+		A = _sparse.csr_matrix((value, (source, target)), shape=shape)
+		return A, hon_node_to_index, node_to_index
+
+	def adjacency_matrix_BaCon(self, order):
+		"""
+		input:
+			order: int
+		output:
+			matrix:csr_matrix
+				of shape=(m,n) where m is the number 
+				of hon nodes, and n is the number of nodes
+
+			hon_node_to_row_index:
+				dictionary mapping hon_nodes (tuples) to 
+				row indexes.
+			node_to_col_index:
+				dictionary mapping nodes to columns indexes.
+		"""
+
+		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
+		assert order>=0, "Order has to be nonnegative. order = "+str(order)		
+
+		hon_node_to_index = {}
+		index_hon = 0
+
+		
+		node_to_index = {n:i for i,n in enumerate(self._constraint._nodes)}
+		
+
+		target = []
+		source = []
+		value = []
+		for hist in self._constraint.iterate_possible_histories(order):
+			if hist not in hon_node_to_index:
+				hon_node_to_index[hist] = index_hon
+				index_hon += 1
+			for future in self._constraint.future_of(hist):
+				source.append(hon_node_to_index[hist])
+				target.append(node_to_index[future])
 				value.append(self._get_alpha(hist, future))
 
-		shape = (index, index)
-		# value = _np.repeat(1, len(node_from))
-		A = _sparse.coo_matrix((value, (node_from, node_to)), shape=shape).tocsr()
-		return A, hon_node_to_index, index_to_hon_node
+		shape = (index_hon, len(self._constraint._nodes))
+		A = _sparse.csr_matrix((value, (source, target)), shape=shape)
+		return A, hon_node_to_index, node_to_index
 
-	def transition_matrix(self, order):
+	def transition_matrix_sample(self, order):
+		"""
+			A random sample of a transition matrix from the posterior.
+		"""
+		
 		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
-		assert order>0, "Order has to be larger than 0. order = "+str(order)		
+		assert order>=0, "Order has to be nonnegative. order = "+str(order)		
+		A, hon_node_to_index, node_to_index = self.adjacency_matrix_BaCon(order)
+		
+		rows, cols = A.nonzero()
+		new_rows, new_cols, ps = [],[],[]
+		for row in _np.unique(rows):
+			select = _np.where(rows == row)
+			new_rows.append(rows[select])
+			new_cols.append(cols[select])
+			ps.append(_np.random.dirichlet( A.data[select] ))
+		new_rows = _np.concatenate(new_rows)
+		new_cols = _np.concatenate(new_cols)
+		ps = _np.concatenate(ps)
+		T= _sparse.csr_matrix((ps, (new_rows,new_cols)), shape = A.shape)
+		return T, hon_node_to_index, node_to_index
 
-		hon_node_to_index = _defaultdict(lambda:-1)
-		index_to_hon_node = {}
-		index = 0
-
-		node_to = []
-		node_from = []
-		value = []
-
-		for hist in self._constraint.iterate_possible_histories(order): # TODO: create iterate_possible_histories
-			for future in self._constraint.future_of(hist):
-				node_2 = (*hist[1:], future)
-				# update_maps
-				if hon_node_to_index[hist] == -1:
-					hon_node_to_index[hist] = index
-					index_to_hon_node[index] = hist
-					index += 1
-				if hon_node_to_index[node_2] == -1: 
-					hon_node_to_index[node_2] = index
-					index_to_hon_node[index] = node_2
-					index += 1
-				#
-				node_from.append(hon_node_to_index[hist])
-				node_to.append(hon_node_to_index[node_2])
-				value.append( _np.exp(self._loglh_per_hist(hist, {future:1})) )
-		shape = (index, index)
-		T = _sparse.coo_matrix((value, (node_from, node_to)), shape=shape).tocsr()
-		return T, hon_node_to_index, index_to_hon_node
+	def transition_matrix_BaCon(self, order):
+		"""
+			A random sample of a transition matrix from the posterior.
+		"""
+		
+		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
+		assert order>=0, "Order has to be nonnegative. order = "+str(order)		
+		A, hon_node_to_index, node_to_index = self.adjacency_matrix_BaCon(order)
+		return normalize(A, norm="l1", axis=1), hon_node_to_index, node_to_index
 
 	def laplacian_matrix(self,):
-		L = ...
-		return L
+		assert False, "Not yet implemented."
 
-	
+	def generate_MON_BaCon(self,):
+		mon = MultiOrderNetwork(self.K, nodes=self._constraint._nodes)
+		for order in range(self.K+1):
+			Tmat, hon_node_to_id, node_to_id= self.transition_matrix_BaCon(order)
+			
+			mon.import_Tmat(
+				order=order,
+				Tmat= Tmat,
+				hon_node_to_id= hon_node_to_id,
+				node_to_id=node_to_id )
+		return mon
+
+	def sample_MON(self,):
+		mon = MultiOrderNetwork(self.K, nodes=self._constraint._nodes)
+		for order in range(self.K+1):
+			Tmat, hon_node_to_id, node_to_id= self.transition_matrix_sample(order)
+			mon.import_Tmat(
+				order=order,
+				Tmat= Tmat,
+				hon_node_to_id= hon_node_to_id,
+				node_to_id=node_to_id )
+		return mon
+
 	def generate_random_path_of_length(self, l):
 		path = tuple()
 		
@@ -336,24 +450,6 @@ class BayesMultiOrderNetwork(object):
 		H = log_B_a + (sum_a - n)*_digamma(sum_a) - sum_ai_digamma_ai
 		return H
 
-	# def relabel_nodes(self, node_to_label):
-	# 	relabeled_evidence = {k:self._evidence[k].relabel_nodes(node_to_label) for k in range(self.K)}
-	# 	relabeled_constraint = relabeled_evidence[min(self._evidence)]._constraint
-	# 	relabeled_model = BayesMultiOrderNetwork(
-	# 		nodes = set(node_to_label.values()),
-	# 		max_order = self.K, 
-	# 		alpha_0= self._alpha_0,
-	# 		constraint=relabeled_constraint, 
-	# 	)
-	# 	for k_transitions in relabeled_evidence.values():
-	# 		relabeled_model._observe_k_transitions(k_transitions)
-	# 	return relabeled_model
-
-
-
-
-
-	
 
 
 
