@@ -6,7 +6,7 @@ from scipy.special import loggamma as _log_gamma
 from scipy.special import gammainc as _gammainc
 import scipy.sparse as _sparse
 
-from transition_counts import Transitions as _Transitions, TransitionsEMS
+from transition_counts import Transitions as _Transitions
 from transition_counts import TransitionsEMS as _TransitionsEMS
 from constraint import Constraint as _Constraint
 
