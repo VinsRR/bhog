@@ -6,6 +6,8 @@ import scipy.sparse as _sparse
 
 
 
+
+
 class Constraint():
 	"""
 		The function of this class is to define when a future could follow a history.
@@ -103,17 +105,16 @@ class Constraint():
 		"""
 			returns all possible paths of order (up to) some length
 		"""
-		assert length > 0
-
+		assert length >= 0
 		if not up_to:
-			paths = self.prolong_the_paths_by_one_step([tuple()])
+			paths = [tuple()]#self.prolong_the_paths_by_one_step([tuple()])
 			#now they are of length 0. (only starting nodes)
 			for i in range(length):
 				paths = self.prolong_the_paths_by_one_step(paths)
 			# now they are of proper length
 		else:
-			l_p_c = self.prolong_the_paths_by_one_step(paths)
-			paths = self.prolong_the_paths_by_one_step(paths)
+			paths = [tuple()]
+			l_p_c = [tuple()]
 			# now they are of length 0.(only starting nodes)
 			for i in range(length):
 				l_p_c = self.prolong_the_paths_by_one_step(l_p_c)
@@ -123,11 +124,11 @@ class Constraint():
 
 
 	def iterate_possible_histories(self,order):
-		if order == 0:
-			return [tuple()]
-		if order == 1:
-			return {(v,) for v in self._nodes}
-		return self.all_paths_of_length(order-1) 
+		# if order == 0:
+		# 	return [tuple()]
+		# if order == 1:
+		# 	return {(v,) for v in self._nodes}
+		return self.all_paths_of_length(order) 
 	
 	def adjacency_matrix(self, order, node_to_index= None):
 		"""From row index to column index"""
@@ -155,6 +156,19 @@ class Constraint():
 	def relabel_nodes(self, node_to_label):
 		assert False, "Not implemented. Exists only for instances of 'NetworkConstraint'"
 
+
+class NoConstraint(Constraint):
+	"""
+		NoConstraints puts no constraints on which edges can occur;
+		it is equivalent to a fully connected network constraint
+	"""
+	def __init__(self,nodes, mode = "safe"):
+		Constraint.__init__(self, nodes, mode = mode)
+
+	def relabel_nodes(self, node_to_label):
+		assert set(node_to_label) == set(self._nodes), f"mismatch {set(node_to_label)} {set(self._nodes)}"
+		new_constraint = NoConstraint(nodes = set(node_to_label.values()), mode = self._mode)
+		return new_constraint
 
 
 

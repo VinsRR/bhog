@@ -1,11 +1,18 @@
 from bmon import BayesMultiOrderNetwork, MultiOrderNetwork
 from transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
+from paths import Paths
+from constraint import NoConstraint
 from collections import Counter as _Counter
 from collections import defaultdict as _defaultdict
 from copy import deepcopy as _deepcopy
 from scipy.special import loggamma as _log_gamma
 from scipy.sparse import csr_matrix 
 import numpy as _np
+
+
+
+from tqdm import tqdm
+from  itertools import product
 
 from functools import lru_cache as _lru_cache
 
@@ -159,9 +166,29 @@ class BayesianEmissionModel():
 		return em
 
 
-class HOG(object):
+class HOG():
 	"""
 		Higher Order Groups (HOGs)
+	"""
+	def __init__(self, emission_model, multi_order_network):
+		assert isinstance(emission_model, EmissionModel), "emission_model should be an instance of EmissionModel"
+		assert isinstance(multi_order_network, MultiOrderNetwork), "emission_model should be an instance of MultiOrderNetwork"
+		self.emission_model= emission_model
+		self.multi_order_network = multi_order_network
+
+	def generate_paths(self,n_paths, path_length):
+		paths = Paths()
+		for _ in tqdm(range(n_paths)):
+			path = tuple([
+				self.emission_model.emit(group) for group in
+				 self.multi_order_network.generate_path(path_length)])
+			paths.add_path(path)
+		return paths
+
+
+class BHOG(object):
+	"""
+		Bayesian Higher Order Groups (BHOGs)
 	"""
 	def __init__(self, group_K, group_constraint, node_to_group, group_alpha_0 =1, emissions_alpha_0 = 1):
 		self.HOGDynamics = BayesMultiOrderNetwork(group_K,group_constraint, group_alpha_0)  #: p(c_{l}| c_{l-k},..., c_{l-1}) # ===> BMON
@@ -197,109 +224,82 @@ class HOG(object):
 	def loglh_transitions(self, group_transitions, node_counters): #for model-selection
 		return self.HOGDynamics._loglh_transitions(group_transitions) + self.node_emissions.loglh_emissions(node_counters)
 
+	def generate_hog_BaCon(self):
+		return HOG(
+			self.node_emissions.generate_emission_model_expectation(),
+			self.HOGDynamics.generate_MON_BaCon())
 
-	
-
-# class HOG(object):
-# 	"""
-# 		Computes likelihood of HOGs (Higher-Order-Groups) from pathway data
-# 	"""
-# 	def __init__(self, paths, max_order, constraint, alpha_0 = 1, safe_mode = True):
-
-# 		self._constraint = constraint
-# 		# defines the max order that we care about
-# 		self._max_order = max_order
-		
-# 		self._alpha_0 = alpha_0
-# 		self.safe_mode = safe_mode
-# 		if safe_mode:
-# 			self._evidence = _TransitionsEMS(max_order,constraint_for_safety=constraint)
-# 		else:
-# 			self._evidence = _TransitionsEMS(max_order)
-
-# 		self._evidence.add_paths(paths)
-
-		
-
-# 	def opt_order_bayes_factors(self, eps = 150):
-# 		"""
-# 			opt_order is the largest order that is eps times more likely 
-# 			than every order smaller than it. eps = 1 means the 
-# 			one that is the most likely is the optimal one.
-# 			The default value of eps = 150 denotes that a "very strong" evidence
-# 			is required for rejecting the smaller order in favour of a higher one 
-# 			(see Kass & Raftery 1995 "Bayes Factors" Journal of the 
-# 			American Statistical Association, Vol. 90, No. 430.
-# 			(Jun., 1995), pp. 773-795.)
-# 		"""
-# 		log_lh = {}
-# 		for order in range(self._max_order+1):
-# 			model = BayesMultiOrderNetwork(order, alpha_0 = self._alpha_0, constraint = self._constraint)
-# 			log_lh[order] = model._loglh_transitions(transitionsEMS.export_transitions(order))
-		
-# 		opt_order = 0
-# 		for order in range(1, max_order+1):
-# 			opt = True
-# 			for alt_order in range(order):
-# 				if log_lh[order] < log_lh[alt_order] + log(eps):
-# 					opt = False
-# 			if opt:
-# 				opt_order = order
-# 		return opt_order, log_lh
-
-# 	def likelihood(self, node_to_group):
-# 		# emission_probabilities = get_emission_probabilities(paths_lk._paths,node_to_role)
-
-# 		emission_probabilities = self._evidence._stationary_transitions[0]  ():{A:n}
-
-
-# 			# likelihood += p_nj_ck*T_roles[ix_c_hist,ix_c_future]
-# 		return log_likelihood, group_dynamics, node_probabilities 
+	def sample_hog(self):
+		return HOG(
+			self.node_emissions.generate_emission_model_sample(),
+			self.HOGDynamics.sample_MON())
 
 
 
+def exhaustive_hog_detections(
+    paths,
+    constraint,
+    max_order,
+    max_n_groups,
+    eps = 150,
+    group_alpha_0 =1,
+    emissions_alpha_0 = 1
+    ):
+    """
+        opt_order is the largest order that is eps times more likely 
+        than every order smaller than it. eps = 1 means the 
+        one that is the most likely is the optimal one.
+        The default value of eps = 150 denotes that a "very strong" evidence
+        is required for rejecting the smaller order in favour of a higher one 
+        (see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
+        American Statistical Association, Vol. 90, No. 430.
+        (Jun., 1995), pp. 773-795.)
+    """
 
-# 	def get_single_BMON(self, K):
-# 		assert K <= self._max_order, f"input K cannot be larger than the max_order {self._max_order}"
-# 		bmon = BayesMultiOrderNetwork(K, self._constraint, self._alpha_0, safe_mode=self.safe_mode)
-# 		for k in range(K):
-# 			bmon._evidence._transitions[k] = self._evidence._start_transitions[k]
-# 		bmon._evidence._transitions[K] = self._evidence._stationary_transitions[K]
-# 		return bmon
+    nodes = list(paths._nodes)
+    n_nodes = len(nodes)
+    if constraint is None:
+        constraint = NoConstraint(nodes)
 
+    transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+    transitionsEMS.add_paths(paths)
 
+    node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
 
+    p = product(range(max_n_groups),repeat = n_nodes)
+    cluster_assignment = p.__next__()
+    enumeration_bar = _np.sum(_np.minimum(_np.linspace(0, n_nodes-1, n_nodes),max_n_groups-1) * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
+    i = 0
+    loglh_best = -_np.inf
+    opt_order = 0
+    opt_grouping = tuple([max_n_groups-1]*n_nodes)
+    with tqdm(total=enumeration_bar) as pbar:
+        while i<enumeration_bar: 
+            assert i == _np.sum(cluster_assignment * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
+            if len(set(cluster_assignment)) > _np.max(cluster_assignment):
+                node_to_label = dict(zip(nodes,cluster_assignment))
+                transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_label)
+                constraintClusterAssignment = constraint.relabel_nodes(node_to_label)
+                
+                for k in range(max_order+1):
+                    bhog = BHOG(
+                        k,
+                        group_constraint=constraintClusterAssignment,
+                        node_to_group=node_to_label,
+                        group_alpha_0= group_alpha_0,
+                        emissions_alpha_0=emissions_alpha_0
+                        )
+                    loglh = bhog.loglh_transitions(
+                        transitionsEMSclusterassignment.get_transitions_max_order(k),
+                        node_counters=node_counters
+                        )
+                    if loglh > loglh_best:
+                        loglh_best = loglh
+                        opt_order = k
+                        opt_grouping = cluster_assignment
 
-# 	def relabel_nodes(self, node_to_label): # still def from BMON
-# 		relabeled_evidence = {k:self._evidence[k].relabel_nodes(node_to_label) for k in range(self._max_order)}
-# 		relabeled_constraint = relabeled_evidence[min(self._evidence)]._constraint
-# 		relabeled_model = BayesMultiOrderNetwork(
-# 			nodes = set(node_to_label.values()),
-# 			max_order = self._max_order, 
-# 			alpha_0= self._alpha_0,
-# 			constraint=relabeled_constraint, 
-# 		)
-# 		for k_transitions in relabeled_evidence.values():
-# 			relabeled_model._observe_k_transitions(k_transitions)
-# 		return relabeled_model
+            cluster_assignment = p.__next__()
+            i+=1
+            pbar.update(1)
 
-
-
-
-    # emission_probabilities = get_emission_probabilities(paths_lk._paths,node_to_role)
-
-    # relabeled_BMON = initial_BMON.relabel_nodes(node_to_role)
-    # T_roles, ho_role_node_to_index, index_to_ho_role_node = relabeled_BMON.transition_matrix(max_order)
-
-    # likelihood = 0
-    # for i,j in zip(*T.nonzero()): # over all ho-node-transitions at max_order
-    #     nj = index_to_hon_node[j][-1]
-    #     ck = node_to_role[nj]
-    #     p_nj_ck = emission_probabilities[ck][nj]
-    #     #
-    #     c_hist = tuple([node_to_role[n] for n in index_to_hon_node[i]])
-    #     c_future = tuple([node_to_role[n] for n in index_to_hon_node[j]])
-    #     ix_c_hist = ho_role_node_to_index[c_hist]
-    #     ix_c_future = ho_role_node_to_index[c_future]
-    #     #
-    #     likelihood += p_nj_ck*T_roles[ix_c_hist,ix_c_future]
+    return opt_order,opt_grouping, loglh

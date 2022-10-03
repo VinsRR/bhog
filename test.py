@@ -10,8 +10,8 @@ from collections import Counter
 
 from paths import Paths
 from constraint import Constraint, NetworkConstraint
-from bmon import BayesMultiOrderNetwork, MultiOrderNetwork
-from hogdynamics import HOG, BayesianEmissionModel, EmissionModel
+from bmon import BayesMultiOrderNetwork, MultiOrderNetwork, opt_order_bayes_factors
+from hogdynamics import BHOG, BayesianEmissionModel, EmissionModel
 from transition_counts import *
 
 def test_BMON():
@@ -153,7 +153,7 @@ def test_HOG_1():
     constraint = NetworkConstraint(
         nodes = set("12"), 
         edges = [("1","2"), ("2","1")] )
-    hog = HOG(
+    hog = BHOG(
         2,
         group_constraint=constraint, 
         node_to_group=dict(zip("abcd", "1122")))
@@ -172,7 +172,7 @@ def test_HOG_2():
     constraint = NetworkConstraint(
         nodes = set("123"), 
         edges = permutations("123",2))
-    hog = HOG(
+    hog = BHOG(
         2,
         group_constraint=constraint, 
         node_to_group=dict(zip("abcdef", "112233")))
@@ -200,7 +200,7 @@ def test_HOG_3():
     constraint = NetworkConstraint(
         nodes = set("12"), 
         edges = [("1","2"), ("2","1")] )
-    hog = HOG(
+    hog = BHOG(
         2,
         group_constraint=constraint, 
         node_to_group=dict(zip("abcd", "1122")))
@@ -224,7 +224,7 @@ def test_HOG_4():
     constraint = NetworkConstraint(
         nodes = set("123"), 
         edges = permutations("123",2))
-    hog = HOG(
+    hog = BHOG(
         2,
         group_constraint=constraint, 
         node_to_group=dict(zip("abcdef", "112233")))
@@ -477,3 +477,45 @@ def test_EmissionModel_from_BEM():
     assert compare_dicts_of_dicts(em.group_to_node_to_probabilities,res)
     
 
+def test_opt_order_bayes_factors():
+    np.random.seed(1)
+    paths_np = np.random.randint(0,10,(100,50))
+    paths = Paths()
+    for path in paths_np:
+        paths.add_path(tuple(path))
+    constraint = NetworkConstraint(nodes = list(range(10)), edges=list(set(permutations(
+        list(range(10)) + list(range(10)),
+        2))))
+
+    opt_order, _ = opt_order_bayes_factors(paths, max_order=3, constraint=constraint)
+    assert opt_order == 0, "Wrong optimal order"
+
+    bmon = BayesMultiOrderNetwork(2,constraint=constraint)
+    mon = bmon.sample_MON()
+    l = 10
+    n_paths = 500
+    paths = Paths()
+    for _ in range(n_paths):
+        paths.add_path(mon.generate_path(l))
+
+    opt_order, _ = opt_order_bayes_factors(paths, max_order=3, constraint=constraint)
+    assert opt_order == 2, "Wrong optimal order"
+
+
+def test_generate_hog_paths():
+    node_to_group = {0: 0, 1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 2, 7: 2, 8: 2}
+    group_constraint = NetworkConstraint(
+        nodes=set(node_to_group.values()),
+        edges=list(permutations(set(node_to_group.values()),2))
+        )
+
+    bhog = BHOG(
+        group_K = 2,
+        group_constraint = group_constraint,
+        node_to_group=node_to_group,
+        group_alpha_0 = 1,
+        emissions_alpha_0 = 1
+        )
+
+    hog = bhog.sample_hog()
+    paths = hog.generate_paths(2,3)

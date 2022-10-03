@@ -58,10 +58,10 @@ class MultiOrderNetwork(object):
 			path.append( 
 				_np.random.choice( 
 					self.nodes, 
-					p = self.Tmats[order][self.hon_node_to_id[hist]]
+					p = _np.asarray(self.Tmats[order][self.hon_node_to_id[order][hist]].todense()).flatten()
 				)
 			)
-		return path
+		return tuple(path)
 	
 class BayesMultiOrderNetwork(object):
 	"""
@@ -393,7 +393,7 @@ class BayesMultiOrderNetwork(object):
 			probabilities = tuple(_np.random.dirichlet(alphas))
 			return (futures, probabilities)
 
-		for i in range(l+1):
+		for i in range(l):
 			hist = path[-self.K:]
 			futures, probs = futures_and_probabilities(hist)
 			# print(futures)
@@ -449,7 +449,7 @@ class BayesMultiOrderNetwork(object):
 		H = log_B_a + (sum_a - n)*_digamma(sum_a) - sum_ai_digamma_ai
 		return H
 
-def opt_order_bayes_factors(paths, max_order, nodes, eps = 150, stationary = None, constraint = None, alpha_0 = 1):
+def opt_order_bayes_factors(paths, max_order, eps = 150, constraint = None, alpha_0 = 1):
 	"""
 		opt_order is the largest order that is eps times more likely 
 		than every order smaller than it. eps = 1 means the 
@@ -465,7 +465,7 @@ def opt_order_bayes_factors(paths, max_order, nodes, eps = 150, stationary = Non
 	transitionsEMS.add_paths(paths)
 	log_lh = {}
 	for order in range(0,max_order+1):
-		model = BayesMultiOrderNetwork(nodes, order,stationary = stationary, alpha_0 = alpha_0, constraint = constraint)
+		model = BayesMultiOrderNetwork(order, alpha_0 = alpha_0, constraint = constraint)
 		log_lh[order] = model._loglh_transitions(transitionsEMS.export_transitions(order))
 	
 	opt_order = 0
