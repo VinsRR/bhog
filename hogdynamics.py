@@ -236,70 +236,172 @@ class BHOG(object):
 
 
 
-def exhaustive_hog_detections(
-    paths,
-    constraint,
-    max_order,
-    max_n_groups,
-    eps = 150,
-    group_alpha_0 =1,
-    emissions_alpha_0 = 1
-    ):
-    """
-        opt_order is the largest order that is eps times more likely 
-        than every order smaller than it. eps = 1 means the 
-        one that is the most likely is the optimal one.
-        The default value of eps = 150 denotes that a "very strong" evidence
-        is required for rejecting the smaller order in favour of a higher one 
-        (see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
-        American Statistical Association, Vol. 90, No. 430.
-        (Jun., 1995), pp. 773-795.)
-    """
+def exhaustive_hog_detection(
+	paths,
+	constraint,
+	max_order,
+	max_n_groups,
+	eps = 150,
+	group_alpha_0 =1,
+	emissions_alpha_0 = 1
+	):
+	"""
+		opt_order is the largest order that is eps times more likely 
+		than every order smaller than it. eps = 1 means the 
+		one that is the most likely is the optimal one.
+		The default value of eps = 150 denotes that a "very strong" evidence
+		is required for rejecting the smaller order in favour of a higher one 
+		(see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
+		American Statistical Association, Vol. 90, No. 430.
+		(Jun., 1995), pp. 773-795.)
+	"""
 
-    nodes = list(paths._nodes)
-    n_nodes = len(nodes)
-    if constraint is None:
-        constraint = NoConstraint(nodes)
+	nodes = list(paths._nodes)
+	n_nodes = len(nodes)
+	if constraint is None:
+		constraint = NoConstraint(nodes)
 
-    transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
-    transitionsEMS.add_paths(paths)
+	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+	transitionsEMS.add_paths(paths)
 
-    node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
+	node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
 
-    p = product(range(max_n_groups),repeat = n_nodes)
-    cluster_assignment = p.__next__()
-    enumeration_bar = _np.sum(_np.minimum(_np.linspace(0, n_nodes-1, n_nodes),max_n_groups-1) * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
-    i = 0
-    loglh_best = -_np.inf
-    opt_order = 0
-    opt_grouping = tuple([max_n_groups-1]*n_nodes)
-    with tqdm(total=enumeration_bar) as pbar:
-        while i<enumeration_bar: 
-            assert i == _np.sum(cluster_assignment * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
-            if len(set(cluster_assignment)) > _np.max(cluster_assignment):
-                node_to_label = dict(zip(nodes,cluster_assignment))
-                transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_label)
-                constraintClusterAssignment = constraint.relabel_nodes(node_to_label)
-                
-                for k in range(max_order+1):
-                    bhog = BHOG(
-                        k,
-                        group_constraint=constraintClusterAssignment,
-                        node_to_group=node_to_label,
-                        group_alpha_0= group_alpha_0,
-                        emissions_alpha_0=emissions_alpha_0
-                        )
-                    loglh = bhog.loglh_transitions(
-                        transitionsEMSclusterassignment.get_transitions_max_order(k),
-                        node_counters=node_counters
-                        )
-                    if loglh > loglh_best:
-                        loglh_best = loglh
-                        opt_order = k
-                        opt_grouping = cluster_assignment
+	p = product(range(max_n_groups),repeat = n_nodes)
+	cluster_assignment = p.__next__()
+	enumeration_bar = _np.sum(_np.minimum(_np.linspace(0, n_nodes-1, n_nodes),max_n_groups-1) * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
+	i = 0
+	loglh_best = -_np.inf
+	opt_order = 0
+	opt_grouping = tuple([max_n_groups-1]*n_nodes)
+	with tqdm(total=enumeration_bar) as pbar:
+		while i<enumeration_bar: 
+			assert i == _np.sum(cluster_assignment * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
+			if len(set(cluster_assignment)) > _np.max(cluster_assignment):
+				node_to_label = dict(zip(nodes,cluster_assignment))
+				transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_label)
+				constraintClusterAssignment = constraint.relabel_nodes(node_to_label)
+				
+				for k in range(max_order+1):
+					bhog = BHOG(
+						k,
+						group_constraint=constraintClusterAssignment,
+						node_to_group=node_to_label,
+						group_alpha_0= group_alpha_0,
+						emissions_alpha_0=emissions_alpha_0
+						)
+					loglh = bhog.loglh_transitions(
+						transitionsEMSclusterassignment.get_transitions_max_order(k),
+						node_counters=node_counters
+						)
+					if loglh > loglh_best:
+						loglh_best = loglh
+						opt_order = k
+						opt_grouping = cluster_assignment
 
-            cluster_assignment = p.__next__()
-            i+=1
-            pbar.update(1)
+			cluster_assignment = p.__next__()
+			i+=1
+			pbar.update(1)
 
-    return opt_order,opt_grouping, loglh
+	return opt_order,opt_grouping, loglh
+
+
+
+def MH_hog_detection(
+	paths,
+	constraint,
+	max_order,
+	max_n_groups,
+	start_node_to_group = None,
+	n_iter =10_000, 
+	eps = 150,
+	group_alpha_0 =1,
+	emissions_alpha_0 = 1
+	):
+	"""
+		opt_order is the largest order that is eps times more likely 
+		than every order smaller than it. eps = 1 means the 
+		one that is the most likely is the optimal one.
+		The default value of eps = 150 denotes that a "very strong" evidence
+		is required for rejecting the smaller order in favour of a higher one 
+		(see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
+		American Statistical Association, Vol. 90, No. 430.
+		(Jun., 1995), pp. 773-795.)
+	"""
+
+	nodes = list(paths._nodes)
+	n_nodes = len(nodes)
+	if constraint is None:
+		constraint = NoConstraint(nodes)
+
+	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+	transitionsEMS.add_paths(paths)
+
+	node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
+
+	
+	def opt_order_likelihood(node_to_group):
+		
+		transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_group)
+		constraintClusterAssignment = constraint.relabel_nodes(node_to_group)
+		loglh_best = -_np.inf
+		for k in range(max_order+1):
+			bhog = BHOG(
+				k,
+				group_constraint=constraintClusterAssignment,
+				node_to_group=node_to_group,
+				group_alpha_0= group_alpha_0,
+				emissions_alpha_0=emissions_alpha_0
+				)
+			loglh = bhog.loglh_transitions(
+				transitionsEMSclusterassignment.get_transitions_max_order(k),
+				node_counters=node_counters
+				)
+			
+			if loglh > loglh_best:
+				loglh_best = loglh
+				opt_order = k
+		return opt_order, loglh_best
+
+	if start_node_to_group is None:
+		node_to_group_current = {
+			node: _np.random.randint(max_n_groups)
+			for node in nodes
+		}
+	else:
+		node_to_group_current = start_node_to_group
+	opt_k_current, loglh_current = opt_order_likelihood(node_to_group_current)
+
+	loglh_best = loglh_current
+	opt_k_best = opt_k_current
+	node_to_group_best = _deepcopy(node_to_group_current)
+
+	for _ in tqdm(range(n_iter)):
+		# make a possible new step:
+		node_to_group_next = _deepcopy(node_to_group_current)
+		change_node = _np.random.choice(nodes)
+		change_to_group = _np.random.randint(max_n_groups)
+		while change_to_group == node_to_group_next[change_node]:
+			change_to_group = _np.random.randint(max_n_groups)
+		node_to_group_next[change_node] = change_to_group 
+		# evalauate the new grouping
+		opt_k_next, loglh_next = opt_order_likelihood(node_to_group_next)
+		# accept if better, if not, accept with probability of ration of likelihoods
+		if loglh_next - loglh_current >=0:
+			node_to_group_current = _deepcopy(node_to_group_next)
+			opt_k_current = opt_k_next
+			loglh_current = loglh_next
+			# if better than best, save.
+			if loglh_next - loglh_best >=0:
+				node_to_group_best = _deepcopy(node_to_group_next)
+				opt_k_best = opt_k_next
+				loglh_best = loglh_next
+		elif _np.random.sample()<_np.exp(loglh_next - loglh_current):
+			node_to_group_current = _deepcopy(node_to_group_next)
+			opt_k_current = opt_k_next
+			loglh_current = loglh_next
+	return opt_k_best,node_to_group_best, loglh_best
+
+
+
+
+
