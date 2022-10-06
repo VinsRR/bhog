@@ -374,7 +374,7 @@ def MH_hog_detection(
 	loglh_best = loglh_current
 	opt_k_best = opt_k_current
 	node_to_group_best = _deepcopy(node_to_group_current)
-
+	loglh_list = [loglh_current]
 	for _ in tqdm(range(n_iter)):
 		# make a possible new step:
 		node_to_group_next = _deepcopy(node_to_group_current)
@@ -399,7 +399,8 @@ def MH_hog_detection(
 			node_to_group_current = _deepcopy(node_to_group_next)
 			opt_k_current = opt_k_next
 			loglh_current = loglh_next
-	return opt_k_best,node_to_group_best, loglh_best
+		loglh_list.append(loglh_current)
+	return opt_k_best,node_to_group_best, loglh_list
 
 
 

@@ -10,7 +10,9 @@ from sklearn.preprocessing import normalize
 from transition_counts import Transitions as _Transitions
 from transition_counts import TransitionsEMS as _TransitionsEMS
 from constraint import Constraint as _Constraint
+from paths import Paths
 
+from tqdm import tqdm
 from functools import lru_cache as _lru_cache
 
 #################################################################################################
@@ -62,6 +64,12 @@ class MultiOrderNetwork(object):
 				)
 			)
 		return tuple(path)
+
+	def generate_paths(self,n_paths, path_length):
+		paths = Paths()
+		for _ in tqdm(range(n_paths)):
+			paths.add_path(self.generate_path(path_length))
+		return paths
 	
 class BayesMultiOrderNetwork(object):
 	"""
