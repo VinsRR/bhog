@@ -246,10 +246,7 @@ class BayesMultiOrderNetwork(object):
 
 	def _get_alpha(self, history, future):
 		assert len(history) <= self.K, "History {} too long. It can be at most {} long.".format(history, self.K)
-		n_path = self._evidence.get_transition_counter(history, future) 
-		alpha = self._alpha_0 + n_path
-		assert alpha >= 0, "Alpha should be non-negative"
-		return alpha
+		return self._alpha_0 + self._evidence.get_transition_counter(history, future)
 
 	def adjacency_matrix_observations(self, order):
 		"""

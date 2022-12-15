@@ -115,9 +115,8 @@ class Transitions(object):
 		"""
 			returns the number of counts of a future continuing hist
 		"""
-		order =	len(hist) 
-		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self.K)
-		return self._transitions[order][hist][future]
+		assert self.is_order(len(hist) ), "Not an allowed order: {}, max_order = {}".format(order, self.K)
+		return self._transitions[len(hist)][hist][future]
 
 	def get_transitions_given_hist(self,hist):
 		"""returns a Counter[future] = count with futures as keys and counts as values"""

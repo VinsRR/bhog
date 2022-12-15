@@ -1,4 +1,4 @@
-import numpy as np
+import numpy as _np
 from scipy.special import loggamma
 import scipy.sparse as _sparse
 
@@ -11,7 +11,7 @@ from collections import Counter
 from paths import Paths
 from constraint import Constraint, NetworkConstraint
 from bmon import BayesMultiOrderNetwork, MultiOrderNetwork, opt_order_bayes_factors
-from hogdynamics import BHOG, BayesianEmissionModel, EmissionModel
+from hogdynamics import *
 from transition_counts import *
 
 def test_BMON():
@@ -20,8 +20,8 @@ def test_BMON():
             2:-9772.639049314283
             }
     for random_seed in seed_result.keys():
-        np.random.seed(random_seed)
-        paths_np = np.random.randint(0,10,(100,50))
+        _np.random.seed(random_seed)
+        paths_np = _np.random.randint(0,10,(100,50))
         paths = Paths()
         for path in paths_np:
             paths.add_path(tuple(path))
@@ -120,34 +120,34 @@ def test_Transitions_relabeling():
     assert compare_dicts_of_dicts_of_dicts(T_relabled._transitions,gt_relabeled_dict), "Wrong transition counts after relabeling"
 
 def lnbeta_multivariate(x):
-    return np.sum(loggamma(x)) - loggamma(np.sum(x))
+    return _np.sum(loggamma(x)) - loggamma(_np.sum(x))
 
 def test_BEM_loglh():
     BEM = BayesianEmissionModel(dict(zip("abcdef","000111")))
-    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(np.array([1,2,3])) - lnbeta_multivariate(np.array([1,1,1])), "error in BEM loglh calculation"
-    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(np.array([1,2,3])) + lnbeta_multivariate(np.array([1,1,2])) - 2*lnbeta_multivariate(np.array([1,1,1])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(_np.array([1,2,3])) - lnbeta_multivariate(_np.array([1,1,1])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(_np.array([1,2,3])) + lnbeta_multivariate(_np.array([1,1,2])) - 2*lnbeta_multivariate(_np.array([1,1,1])), "error in BEM loglh calculation"
 
     BEM.observe_emissions(Counter("a"))
-    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,2])), "error in BEM loglh calculation"
-    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,1])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(_np.array([1,2,4])) - lnbeta_multivariate(_np.array([1,1,2])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(_np.array([1,2,4])) - lnbeta_multivariate(_np.array([1,1,1])), "error in BEM loglh calculation"
 
     BEM.observe_emissions(Counter("ee"))
-    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,2])), "error in BEM loglh calculation"
-    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(np.array([1,2,4])) - lnbeta_multivariate(np.array([1,1,2])) + lnbeta_multivariate(np.array([1,2,3])) - lnbeta_multivariate(np.array([1,1,3])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aab")) == lnbeta_multivariate(_np.array([1,2,4])) - lnbeta_multivariate(_np.array([1,1,2])), "error in BEM loglh calculation"
+    assert BEM.loglh_emissions(Counter("aabd")) == lnbeta_multivariate(_np.array([1,2,4])) - lnbeta_multivariate(_np.array([1,1,2])) + lnbeta_multivariate(_np.array([1,2,3])) - lnbeta_multivariate(_np.array([1,1,3])), "error in BEM loglh calculation"
 
 def test_BEM_observe_path():
     BEM = BayesianEmissionModel(dict(zip("abdef","00111")))
     BEM.observe_path(tuple(list("abde")),3)
-    assert isclose(BEM.loglh_emissions(Counter("aab")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])),rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
-    assert isclose(BEM.loglh_emissions(Counter("aabe")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])) +lnbeta_multivariate(np.array([4,5,1])) - lnbeta_multivariate(np.array([4,4,1])) ,rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
+    assert isclose(BEM.loglh_emissions(Counter("aab")) , lnbeta_multivariate(_np.array([6,5])) - lnbeta_multivariate(_np.array([4,4])),rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
+    assert isclose(BEM.loglh_emissions(Counter("aabe")) , lnbeta_multivariate(_np.array([6,5])) - lnbeta_multivariate(_np.array([4,4])) +lnbeta_multivariate(_np.array([4,5,1])) - lnbeta_multivariate(_np.array([4,4,1])) ,rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
 
 def test_BEM_observe_paths():
     BEM = BayesianEmissionModel(dict(zip("abdef","00111")))
     paths = Paths()
     paths.add_path(tuple(list("abde")),3)
     BEM.observe_paths(paths)
-    assert isclose(BEM.loglh_emissions(Counter("aab")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])),rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
-    assert isclose(BEM.loglh_emissions(Counter("aabe")) , lnbeta_multivariate(np.array([6,5])) - lnbeta_multivariate(np.array([4,4])) +lnbeta_multivariate(np.array([4,5,1])) - lnbeta_multivariate(np.array([4,4,1])) ,rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
+    assert isclose(BEM.loglh_emissions(Counter("aab")) , lnbeta_multivariate(_np.array([6,5])) - lnbeta_multivariate(_np.array([4,4])),rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
+    assert isclose(BEM.loglh_emissions(Counter("aabe")) , lnbeta_multivariate(_np.array([6,5])) - lnbeta_multivariate(_np.array([4,4])) +lnbeta_multivariate(_np.array([4,5,1])) - lnbeta_multivariate(_np.array([4,4,1])) ,rel_tol=1e-9, abs_tol=0.0), "error in BEM loglh calculation from paths"
 
 def test_HOG_1():
     constraint = NetworkConstraint(
@@ -298,9 +298,9 @@ def test_bmon_adjacency_matrices():
     
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(0)    
-    assert np.all(A.data == np.zeros(len(nodes))), "all should be zero in order zero."
+    assert _np.all(A.data == _np.zeros(len(nodes))), "all should be zero in order zero."
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(0)
-    assert np.all(A.data == np.ones(len(nodes))), "all should be one in order zero."
+    assert _np.all(A.data == _np.ones(len(nodes))), "all should be one in order zero."
 
     paths = Paths()
     paths.add_path(tuple("123"))
@@ -351,10 +351,10 @@ def test_bmon_adjacency_matrices():
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(0)
     assert A[hon_node_to_index[tuple()],node_to_index["1"]] == 1, "the one we observed."
-    assert np.all(A[:,[i for n,i in node_to_index.items() if n!="1"]] == np.zeros(len(nodes)-1)), "all should be zero in order zero."
+    assert _np.all(A[:,[i for n,i in node_to_index.items() if n!="1"]] == _np.zeros(len(nodes)-1)), "all should be zero in order zero."
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(0)
     assert A[hon_node_to_index[tuple()],node_to_index["1"]] == 2, "the one we observed."
-    assert  np.all(A[:,[i for n,i in node_to_index.items() if n!="1"]] == np.ones(len(nodes)-1)), "all should be one in order zero."
+    assert  _np.all(A[:,[i for n,i in node_to_index.items() if n!="1"]] == _np.ones(len(nodes)-1)), "all should be one in order zero."
 
 def test_MON_import_Tmat():
     nodes = list("123")
@@ -377,7 +377,7 @@ def test_MON_import_Tmat():
            [0.95541535, 0.        , 0.04458465],
            [0.        , 0.16941725, 0.83058275],
            [0.1913661 , 0.8086339 , 0.        ]]
-    assert np.all(mon.Tmats[2].todense() == res), "something about importing a transition matrix."
+    assert _np.all(mon.Tmats[2].todense() == res), "something about importing a transition matrix."
 
 def test_MON_from_BMON():
     nodes = set("123")
@@ -478,8 +478,8 @@ def test_EmissionModel_from_BEM():
     
 
 def test_opt_order_bayes_factors():
-    np.random.seed(1)
-    paths_np = np.random.randint(0,10,(100,50))
+    _np.random.seed(1)
+    paths_np = _np.random.randint(0,10,(100,50))
     paths = Paths()
     for path in paths_np:
         paths.add_path(tuple(path))
@@ -519,3 +519,18 @@ def test_generate_hog_paths():
 
     hog = bhog.sample_hog()
     paths = hog.generate_paths(2,3)
+
+
+def test_ways_to_merge():
+    assert ways2merge(1) == 0
+    assert ways2merge(2) == 1
+    assert ways2merge(3) == 3
+    assert ways2merge(4) == 6
+    assert ways2merge(1000) == 500*999
+
+def test_ways_to_split():
+    assert ways2split(_np.array([1,4])) == 7
+    assert ways2split(_np.array([1,3])) == 3
+    n_nodes_per_group = _np.array([12,42,36,4,75,86])
+    assert ways2split(n_nodes_per_group) == (2 ** (n_nodes_per_group-1) - 1 ).sum() 
+
