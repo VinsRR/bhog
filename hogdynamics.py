@@ -12,7 +12,7 @@ import numpy as _np
 
 
 from tqdm import tqdm
-from  itertools import product
+from  itertools import product, permutations
 
 from functools import lru_cache as _lru_cache
 
@@ -306,7 +306,7 @@ def exhaustive_hog_detection(
 
 
 
-def MH_hog_detection(
+def MH_hog_detection_single_node(
 	paths,
 	constraint,
 	max_order,
@@ -386,7 +386,7 @@ def MH_hog_detection(
 		# evalauate the new grouping
 		opt_k_next, loglh_next = opt_order_likelihood(node_to_group_next)
 		# accept if better, if not, accept with probability of ration of likelihoods
-		if loglh_next - loglh_current >=0:
+		if _np.random.sample()<_np.exp(loglh_next - loglh_current):
 			node_to_group_current = _deepcopy(node_to_group_next)
 			opt_k_current = opt_k_next
 			loglh_current = loglh_next
@@ -395,16 +395,315 @@ def MH_hog_detection(
 				node_to_group_best = _deepcopy(node_to_group_next)
 				opt_k_best = opt_k_next
 				loglh_best = loglh_next
-		elif _np.random.sample()<_np.exp(loglh_next - loglh_current):
-			node_to_group_current = _deepcopy(node_to_group_next)
-			opt_k_current = opt_k_next
-			loglh_current = loglh_next
 		loglh_list.append(loglh_current)
 	return opt_k_best,node_to_group_best, loglh_list
 
 
+def ways2merge(n_groups):
+	assert isinstance(n_groups, int), "n_groups have to be integer"
+	assert n_groups > 0, "n_groups have to be positive"
+	n_possible_merges = n_groups * (n_groups-1) / 2
+	return n_possible_merges
 
+def ways2split(n_nodes_per_group):
+	n_possible_splits = _np.sum( (2 ** (n_nodes_per_group - 1) ) - 1)
+	return n_possible_splits
 
+def refresh_group_names(n2g):
+	groups = set(n2g.values())
+	map_groups = {g:e for e,g in enumerate(groups)}
+	return {n:map_groups[n2g[n]] for n in n2g}
+
+def candidateGroupingMergeOrSplit(n2g):
+	assert len(n2g) > 1, "There has to be more than one node to do anything"
+	
+	n_nodes_per_group_counter = _Counter(n2g.values())
+	groups = _np.array(list(n2g.values()))
+	n_nodes_per_group = _np.array([n_nodes_per_group_counter[g] for g in groups])
+	n2merge = ways2merge(n_groups=len(groups))
+	n2split = ways2split(n_nodes_per_group)
+	if _np.random.sample()<n2merge/(n2merge+n2split):
+		# we merge
+		g1,g2 = _np.random.choice(groups, replace=False,size=2)
+		candidate_n2g = { n:(g if g!=g2 else g1) for n,g in n2g.items()}
+	else:
+		# we split
+		n_splits_per_group = 2**(n_nodes_per_group-1) - 1
+		g_split = _np.random.choice(groups, p=n_splits_per_group/n_splits_per_group.sum())
+		g_new = groups.max()+1
+		toss = _np.random.randint(0,2,size = n_nodes_per_group_counter[g_split])
+		while len(set(toss)) == 1:
+			toss = _np.random.randint(0,2,size = n_nodes_per_group_counter[g_split])
+		toss = list(toss)
+		candidate_n2g = { n:(g if (g!=g_split) or (toss.pop() == 0) else g_new) for n,g in n2g.items()}
+
+	return candidate_n2g
+
+def MH_hog_detection_merge_split(
+	paths,
+	constraint,
+	max_order,
+	start_node_to_group = None,
+	start_n_groups = 10,
+	n_iter =10_000, 
+	eps = 150,
+	group_alpha_0 =1,
+	emissions_alpha_0 = 1
+	):
+	"""
+		opt_order is the largest order that is eps times more likely 
+		than every order smaller than it. eps = 1 means the 
+		one that is the most likely is the optimal one.
+		The default value of eps = 150 denotes that a "very strong" evidence
+		is required for rejecting the smaller order in favour of a higher one 
+		(see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
+		American Statistical Association, Vol. 90, No. 430.
+		(Jun., 1995), pp. 773-795.)
+	"""
+
+	nodes = list(paths._nodes)
+	n_nodes = len(nodes)
+
+	
+	if constraint is None:
+		constraint = NoConstraint(nodes)
+	print("Counting paths...")
+	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+	transitionsEMS.add_paths(paths)
+	print("Paths counted.")
+
+	node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
+
+	
+	def opt_order_likelihood(node_to_group):
+		
+		transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_group)
+		constraintClusterAssignment = constraint.relabel_nodes(node_to_group)
+		loglh_best = -_np.inf
+		for k in range(max_order+1):
+			bhog = BHOG(
+				k,
+				group_constraint=constraintClusterAssignment,
+				node_to_group=node_to_group,
+				group_alpha_0= group_alpha_0,
+				emissions_alpha_0=emissions_alpha_0
+				)
+			loglh = bhog.loglh_transitions(
+				transitionsEMSclusterassignment.get_transitions_max_order(k),
+				node_counters=node_counters
+				)
+			
+			if loglh > loglh_best:
+				loglh_best = loglh
+				opt_order = k
+		return opt_order, loglh_best
+
+	if start_node_to_group is None:
+		node_to_group_current = dict(
+			zip(
+				nodes,
+				_np.random.randint(
+					0,
+					start_n_groups,
+					size=n_nodes
+				)
+			)
+		)
+	else:
+		node_to_group_current = start_node_to_group
+	opt_k_current, loglh_current = opt_order_likelihood(node_to_group_current)
+
+	loglh_best = loglh_current
+	opt_k_best = opt_k_current
+	node_to_group_best = _deepcopy(node_to_group_current)
+	loglh_list = [loglh_current]
+	for _ in tqdm(range(n_iter)):
+		# make a possible new step:
+		node_to_group_next = candidateGroupingMergeOrSplit(node_to_group_current)
+		# evalauate the new grouping
+		opt_k_next, loglh_next = opt_order_likelihood(node_to_group_next)
+		# accept if better, if not, accept with probability of ration of likelihoods
+		n_ways2merge_current = ways2merge(len(set(node_to_group_current.values())))
+		n_ways2split_current = ways2split(_np.array(list(_Counter(node_to_group_current.values()).values())))
+		n_ways2merge_next = ways2merge(len(set(node_to_group_next.values())))
+		n_ways2split_next = ways2split(_np.array(list(_Counter(node_to_group_next.values()).values())))
+		
+		if (_np.random.sample() 
+			<
+			_np.exp(loglh_next - loglh_current) *
+			(n_ways2merge_current + n_ways2split_current)
+			/
+			(n_ways2merge_next + n_ways2split_next)
+			):
+			node_to_group_current = _deepcopy(node_to_group_next)
+			opt_k_current = opt_k_next
+			loglh_current = loglh_next
+			# if better than best, save.
+			if loglh_next - loglh_best >=0:
+				node_to_group_best = _deepcopy(node_to_group_next)
+				opt_k_best = opt_k_next
+				loglh_best = loglh_next
+		loglh_list.append(loglh_current)
+	return opt_k_best,refresh_group_names(node_to_group_best), loglh_list
+
+def ways2recombine_per_pair(n1,n2):
+	"""
+		n1 number of nodes in group g1
+		n2 number of nodes in group g2
+	"""
+	return float(2**(n1 + n2 - 1) - 1)
+
+def ways2recombine(n2g):
+	n_nodes_per_group = _np.array(list(_Counter(n2g.values()).values()))
+	n_mergeAndsplit_s = _np.array( 
+		[ 
+		ways2recombine_per_pair(
+			n_nodes_per_group[g1], 
+			n_nodes_per_group[g2]
+			) 
+		for g1, g2 in permutations(range(len(set(n2g.values()))), r = 2)
+		]
+	).sum()
+	return float(n_mergeAndsplit_s)
+
+def candidateGroupingRecombine(n2g):
+
+	assert len(n2g) > 1, "There has to be more than one node to do anything"
+	
+	# we merge
+	n_nodes_per_group_counter = _Counter(n2g.values())
+	groups = _np.array(list(n2g.values()))
+	# n_nodes_per_group = [n_nodes_per_group_counter[g] for g in groups]
+	
+	group_pairs = list(permutations(set(groups), r=2))
+	group_pair_probability = _np.array( 
+		[ 
+		ways2recombine_per_pair(
+			n_nodes_per_group_counter[g1], 
+			n_nodes_per_group_counter[g2]
+			) 
+		for g1, g2 in group_pairs
+		]
+	)
+	group_pair_probability =group_pair_probability/group_pair_probability.sum()
+	try:
+		g1,g2 = group_pairs[ _np.random.choice(list(range(group_pair_probability.shape[0])), p = group_pair_probability)]
+	except:
+		print(group_pair_probability.dtype)
+		print(group_pair_probability.shape)
+		print(group_pairs)
+		print(group_pair_probability.shape[0])
+		print(_np.random.choice(list(range(group_pair_probability.shape[0])), p = group_pair_probability))
+		print(group_pairs[ _np.random.choice(range(group_pair_probability.shape[0]), p = group_pair_probability)])
+		g1,g2 = group_pairs[ _np.random.choice(range(group_pair_probability.shape[0]), p = group_pair_probability)]
+	
+	candidate_n2g = { n:(g if g!=g2 else g1) for n,g in n2g.items()}
+	
+	# we split
+	g_split = g1 
+	g_new = g2
+	
+	toss = _np.random.randint(0,2,size = n_nodes_per_group_counter[g1] + n_nodes_per_group_counter[g2] )
+	while len(set(toss)) == 1:
+		toss = _np.random.randint(0,2,size = n_nodes_per_group_counter[g1] + n_nodes_per_group_counter[g2] )
+	toss = list(toss)
+	candidate_n2g = { n:(g if (g!=g_split) or (toss.pop() == 0) else g_new) for n,g in candidate_n2g.items()}
+	return candidate_n2g
+
+def MH_hog_detection_fixed_n_groups(
+	paths,
+	constraint,
+	max_order,
+	n_groups,
+	start_node_to_group = None,
+	n_iter =10_000, 
+	eps = 150,
+	group_alpha_0 =1,
+	emissions_alpha_0 = 1
+	):
+	"""
+		opt_order is the largest order that is eps times more likely 
+		than every order smaller than it. eps = 1 means the 
+		one that is the most likely is the optimal one.
+		The default value of eps = 150 denotes that a "very strong" evidence
+		is required for rejecting the smaller order in favour of a higher one 
+		(see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
+		American Statistical Association, Vol. 90, No. 430.
+		(Jun., 1995), pp. 773-795.)
+	"""
+
+	nodes = list(paths._nodes)
+	n_nodes = len(nodes)
+
+	assert n_nodes > n_groups, "n_groups larger than the number of nodes"
+
+	if constraint is None:
+		constraint = NoConstraint(nodes)
+	print("Counting paths...")
+	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+	transitionsEMS.add_paths(paths)
+	print("Paths counted.")
+
+	node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
+
+	
+	def opt_order_likelihood(node_to_group):
+		
+		transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_group)
+		constraintClusterAssignment = constraint.relabel_nodes(node_to_group)
+		loglh_best = -_np.inf
+		for k in range(max_order+1):
+			bhog = BHOG(
+				k,
+				group_constraint=constraintClusterAssignment,
+				node_to_group=node_to_group,
+				group_alpha_0= group_alpha_0,
+				emissions_alpha_0=emissions_alpha_0
+				)
+			loglh = bhog.loglh_transitions(
+				transitionsEMSclusterassignment.get_transitions_max_order(k),
+				node_counters=node_counters
+				)
+			
+			if loglh > loglh_best:
+				loglh_best = loglh
+				opt_order = k
+		return opt_order, loglh_best
+
+	if start_node_to_group is None:
+		groups = _np.random.randint(0,n_groups, size = n_nodes)
+		while len(set(groups)) != n_groups:
+			groups = _np.random.randint(0,n_groups, size = n_nodes)
+		node_to_group_current = dict(zip(nodes,groups))
+	else:
+		assert len(set(start_node_to_group.values())) == n_groups, "initial group mapping does not have the correct number of groups."
+		node_to_group_current = start_node_to_group
+	opt_k_current, loglh_current = opt_order_likelihood(node_to_group_current)
+
+	loglh_best = loglh_current
+	opt_k_best = opt_k_current
+	node_to_group_best = _deepcopy(node_to_group_current)
+	loglh_list = [loglh_current]
+	for _ in tqdm(range(n_iter)):
+		# make a possible new step:
+		node_to_group_next = candidateGroupingRecombine(node_to_group_current)
+		# evalauate the new grouping
+		opt_k_next, loglh_next = opt_order_likelihood(node_to_group_next)
+		# accept if better, if not, accept with probability of ration of likelihoods
+		n_to_sample_new = ways2recombine(node_to_group_current)
+		n_to_reverse = ways2recombine(node_to_group_next)
+
+		if _np.random.sample()<_np.exp(loglh_next - loglh_current) * n_to_sample_new / n_to_reverse :
+			node_to_group_current = _deepcopy(node_to_group_next)
+			opt_k_current = opt_k_next
+			loglh_current = loglh_next
+			# if better than best, save.
+			if loglh_next - loglh_best >=0:
+				node_to_group_best = _deepcopy(node_to_group_next)
+				opt_k_best = opt_k_next
+				loglh_best = loglh_next
+		loglh_list.append(loglh_current)
+	return opt_k_best, node_to_group_best, loglh_list
 
 def MH_hog_detection_fixed_order(
 	paths,
