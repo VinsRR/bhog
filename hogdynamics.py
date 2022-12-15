@@ -406,3 +406,134 @@ def MH_hog_detection(
 
 
 
+def MH_hog_detection_fixed_order(
+	paths,
+	constraint,
+	max_order,
+	max_n_groups,
+	start_node_to_group = None,
+	n_iter =10_000, 
+	eps = 150,
+	group_alpha_0 =1,
+	emissions_alpha_0 = 1
+	):
+	"""
+	"""
+
+	nodes = list(paths._nodes)
+	n_nodes = len(nodes)
+	if constraint is None:
+		constraint = NoConstraint(nodes)
+
+	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+	transitionsEMS.add_paths(paths)
+
+	node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
+
+	
+	def opt_order_likelihood(node_to_group):
+		
+		transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_group)
+		constraintClusterAssignment = constraint.relabel_nodes(node_to_group)
+		loglh_best = -_np.inf
+		# for k in range(max_order+1):
+		bhog = BHOG(
+			max_order,
+			group_constraint=constraintClusterAssignment,
+			node_to_group=node_to_group,
+			group_alpha_0= group_alpha_0,
+			emissions_alpha_0=emissions_alpha_0
+			)
+		loglh = bhog.loglh_transitions(
+			transitionsEMSclusterassignment.get_transitions_max_order(max_order),
+			node_counters=node_counters
+			)
+		
+		if loglh > loglh_best:
+			loglh_best = loglh
+		return loglh_best
+
+	if start_node_to_group is None:
+		node_to_group_current = {
+			node: _np.random.randint(max_n_groups)
+			for node in nodes
+		}
+	else:
+		node_to_group_current = start_node_to_group
+	loglh_current = opt_order_likelihood(node_to_group_current)
+
+	loglh_best = loglh_current
+	node_to_group_best = _deepcopy(node_to_group_current)
+	loglh_list = [loglh_current]
+	for _ in tqdm(range(n_iter)):
+		# make a possible new step:
+		node_to_group_next = _deepcopy(node_to_group_current)
+		change_node = _np.random.choice(nodes)
+		change_to_group = _np.random.randint(max_n_groups)
+		while change_to_group == node_to_group_next[change_node]:
+			change_to_group = _np.random.randint(max_n_groups)
+		node_to_group_next[change_node] = change_to_group 
+		# evalauate the new grouping
+		loglh_next = opt_order_likelihood(node_to_group_next)
+		# accept if better, if not, accept with probability of ration of likelihoods
+		if loglh_next - loglh_current >=0:
+			node_to_group_current = _deepcopy(node_to_group_next)
+			loglh_current = loglh_next
+			# if better than best, save.
+			if loglh_next - loglh_best >=0:
+				node_to_group_best = _deepcopy(node_to_group_next)
+				loglh_best = loglh_next
+		elif _np.random.sample()<_np.exp(loglh_next - loglh_current):
+			node_to_group_current = _deepcopy(node_to_group_next)
+			loglh_current = loglh_next
+		loglh_list.append(loglh_current)
+	return node_to_group_best, loglh_list
+
+
+def hog_order_detection_fixed_groups(
+    paths,
+    constraint,
+    max_order,
+    node_to_group,
+    eps = 150,
+    group_alpha_0 =1,
+    emissions_alpha_0 = 1
+    ):
+    """
+    """
+    assert node_to_group is not None, "node_to_group cannot be None"
+    
+    nodes = list(paths._nodes)
+    if constraint is None:
+        constraint = NoConstraint(nodes)
+
+    transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
+    transitionsEMS.add_paths(paths)
+
+    node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
+
+
+    def get_orders_likelihood(node_to_group):
+        
+        transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_group)
+        constraintClusterAssignment = constraint.relabel_nodes(node_to_group)
+        loglh_best = -_np.inf
+        dict_orders_likelihood = dict()
+        for k in range(max_order+1):
+            bhog = BHOG(
+                k,
+                group_constraint=constraintClusterAssignment,
+                node_to_group=node_to_group,
+                group_alpha_0= group_alpha_0,
+                emissions_alpha_0=emissions_alpha_0
+                )
+            loglh = bhog.loglh_transitions(
+                transitionsEMSclusterassignment.get_transitions_max_order(k),
+                node_counters=node_counters
+                )
+            dict_orders_likelihood[k] = loglh
+            if loglh > loglh_best:
+                loglh_best = loglh
+                opt_order = k
+        return dict_orders_likelihood
+    return get_orders_likelihood(node_to_group)
