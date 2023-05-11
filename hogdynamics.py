@@ -306,7 +306,7 @@ def exhaustive_hog_detection(
 
 
 
-def MH_hog_detection_single_node(
+def MH_hog_detection_single_node( # end_node
 	paths,
 	constraint,
 	max_order,
@@ -315,7 +315,8 @@ def MH_hog_detection_single_node(
 	n_iter =10_000, 
 	eps = 150,
 	group_alpha_0 =1,
-	emissions_alpha_0 = 1
+	emissions_alpha_0 = 1,
+	end_node = None
 	):
 	"""
 		opt_order is the largest order that is eps times more likely 
@@ -369,8 +370,11 @@ def MH_hog_detection_single_node(
 		}
 	else:
 		node_to_group_current = start_node_to_group
-	opt_k_current, loglh_current = opt_order_likelihood(node_to_group_current)
 
+	if end_node is not None:
+		node_to_group_current[end_node] = -1
+
+	opt_k_current, loglh_current = opt_order_likelihood(node_to_group_current)
 	loglh_best = loglh_current
 	opt_k_best = opt_k_current
 	node_to_group_best = _deepcopy(node_to_group_current)
@@ -378,10 +382,10 @@ def MH_hog_detection_single_node(
 	for _ in tqdm(range(n_iter)):
 		# make a possible new step:
 		node_to_group_next = _deepcopy(node_to_group_current)
-		change_node = _np.random.choice(nodes)
+		change_node = _np.random.choice(list(set(nodes) - {end_node})) 
 		change_to_group = _np.random.randint(max_n_groups)
 		while change_to_group == node_to_group_next[change_node]:
-			change_to_group = _np.random.randint(max_n_groups)
+			change_to_group = _np.random.randint(max_n_groups) 	
 		node_to_group_next[change_node] = change_to_group 
 		# evalauate the new grouping
 		opt_k_next, loglh_next = opt_order_likelihood(node_to_group_next)
