@@ -324,7 +324,7 @@ def MH_hog_detection_single_node( # end_node
 		one that is the most likely is the optimal one.
 		The default value of eps = 150 denotes that a "very strong" evidence
 		is required for rejecting the smaller order in favour of a higher one 
-		(see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
+		(see Kass & Raftery 1995 "Bayes Factors" Journal of the 
 		American Statistical Association, Vol. 90, No. 430.
 		(Jun., 1995), pp. 773-795.)
 	"""
@@ -344,7 +344,8 @@ def MH_hog_detection_single_node( # end_node
 		
 		transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_group)
 		constraintClusterAssignment = constraint.relabel_nodes(node_to_group)
-		loglh_best = -_np.inf
+		# loglh_best = -_np.inf
+		log_lh = dict()
 		for k in range(max_order+1):
 			bhog = BHOG(
 				k,
@@ -353,15 +354,23 @@ def MH_hog_detection_single_node( # end_node
 				group_alpha_0= group_alpha_0,
 				emissions_alpha_0=emissions_alpha_0
 				)
-			loglh = bhog.loglh_transitions(
+			log_lh[k] = bhog.loglh_transitions(
 				transitionsEMSclusterassignment.get_transitions_max_order(k),
 				node_counters=node_counters
 				)
-			
-			if loglh > loglh_best:
-				loglh_best = loglh
-				opt_order = k
-		return opt_order, loglh_best
+
+		opt_order = 0
+		for order in range(1, max_order+1):
+			opt = True
+			for alt_order in range(order):
+				if log_lh[order] < log_lh[alt_order] + _np.log(eps):
+					opt = False
+			if opt:
+				opt_order = order
+			# if loglh > loglh_best + eps:
+			# 	loglh_best = loglh
+			# 	opt_order = k
+		return opt_order, log_lh[opt_order]
 
 	if start_node_to_group is None:
 		node_to_group_current = {
