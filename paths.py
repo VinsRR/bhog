@@ -57,7 +57,7 @@ class Paths(object):
 		return set(self._paths[path_length].keys())
 
 	def iter_paths(self):
-		return {path for path in self._paths[length] for length in self._paths}
+		return {path for length in self._paths for path in self._paths[length] }
 	
 	def print_stats(self):
 		print("total number of paths: {}".format(self._tot_number_of_paths))
