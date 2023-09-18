@@ -98,7 +98,16 @@ class Paths(object):
 		self._number_paths_length[leng] -= n
 		
 
-		
 
 	def get_visited_nodes(self):
 		return self._nodes
+
+	def write_file(self, filename, separator=','):
+		with open(filename, 'w') as f:
+			for l in self._paths:
+				for p, c in self._paths[l].items():
+					line = separator.join(p)
+					line+=separator
+					line += str(c)
+					f.write(line + '\n')
+		f.close()
