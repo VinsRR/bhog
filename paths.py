@@ -1,8 +1,7 @@
 from collections import defaultdict as _defaultdict
 from numpy.random import binomial as _binomial
 from numpy.random import random as _random
-
-
+import random as _random_module
 
 class Paths(object):
 	"""docstring for Paths"""
@@ -111,3 +110,13 @@ class Paths(object):
 					line += str(c)
 					f.write(line + '\n')
 		f.close()
+
+
+	def get_paths_list(self, reshuffle = True):
+		paths = []
+		for length in self._paths:
+			for p,f in self._paths[length].items():
+				paths.extend([p]*int(f))
+		if reshuffle:
+			_random_module.shuffle(paths)
+		return paths

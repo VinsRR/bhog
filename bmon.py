@@ -216,7 +216,7 @@ class BayesMultiOrderNetwork(object):
 					  		- sum(loggamma(a_j))
 					  		+ loggamma(sum(a_j)) 
 		"""
-		remaining_futures = self._constraint.future_of(history)
+		remaining_futures = self._constraint.future_of(history) # NB: causes error if contraint is None
 
 		for future in observed_transitions_given_history:
 			if future not in remaining_futures:
