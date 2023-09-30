@@ -291,6 +291,20 @@ class BayesMultiOrderNetwork(object):
 		A = _sparse.csr_matrix((value, (source, target)), shape=shape)
 		return A, hon_node_to_index, node_to_index
 
+
+	def next_step_alphas(self, hist):
+		alphas_dict = {}
+		for future in self._constraint.future_of(hist):
+			alphas_dict[future] = self._get_alpha(hist, future)
+		return alphas_dict
+
+	# def next_step_probability_BaCon(self, hist):
+	# 	for future in self._constraint.future_of(hist):
+	# 		value.append(self._get_alpha(hist, future))
+
+	# next_step_probability_sample()
+
+
 	def adjacency_matrix_BaCon(self, order):
 		"""
 		input:
@@ -354,6 +368,9 @@ class BayesMultiOrderNetwork(object):
 		ps = _np.concatenate(ps)
 		T= _sparse.csr_matrix((ps, (new_rows,new_cols)), shape = A.shape)
 		return T, hon_node_to_index, node_to_index
+
+
+
 
 	def transition_matrix_BaCon(self, order):
 		"""
