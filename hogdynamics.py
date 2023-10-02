@@ -133,11 +133,16 @@ class BayesianEmissionModel():
 		return float(sum_loggamma_ai_xi - _log_gamma(sum_a+sum_x) - sum_loggamma_ai + _log_gamma(sum_a))
 
 	def _get_alpha(self, group_id, node): 
-		# group_d in input as it would be necessary to use 1/n priors
+		# group_id in input as it would be necessary to use 1/n priors
 		n_path = self._evidence[node]
 		alpha = self._alpha_0 + n_path
 		assert alpha >= 0, "Alpha should be non-negative"
 		return alpha
+	
+	def node_alphas(self,group):
+		nodes = self.group_to_node[group]
+		return {node:self._get_alpha(group, node) for node in nodes}
+
 
 	def emit_node_from_group(self,group):
 		"""
