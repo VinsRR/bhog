@@ -854,3 +854,58 @@ def hog_order_detection_fixed_groups(
                 opt_order = k
         return dict_orders_likelihood
     return get_orders_likelihood(node_to_group)
+
+
+
+from pathos.multiprocessing import ProcessingPool as Pool
+from copy import deepcopy
+
+def parallel_MH_chains(
+        paths_train, 
+        constraint, 
+        start_node_to_group, 
+        n_iter, 
+        max_n_groups, 
+        max_order, 
+        n_MH, 
+        n_parallel_MH,
+        eps = 150,
+        group_alpha_0 =1,
+        emissions_alpha_0 = 1,
+        end_node = None
+        ):
+    """
+    Run Metropolis-Hastings chains in parallel batches.
+    """
+    def MH_hog_detection_single_node_wrapper(args):
+        """Wrapper is necessary because pool.map() only accepts a single argument per function call."""
+        return MH_hog_detection_single_node(*args)
+
+    all_results = []
+    full_batches, remaining_experiments = divmod(n_MH, n_parallel_MH)
+
+
+    for batch in range(full_batches + (1 if remaining_experiments > 0 else 0)):
+        current_batch_size = n_parallel_MH if batch < full_batches else remaining_experiments
+        
+        with Pool(current_batch_size) as pool:
+            arguments_list = [
+                (
+                    deepcopy(paths_train),
+                    deepcopy(constraint),
+                    max_order,
+                    max_n_groups,
+                    deepcopy(start_node_to_group),
+                    n_iter,
+                    eps,
+                    group_alpha_0,
+                    emissions_alpha_0,
+                    end_node
+                )
+                for _ in range(current_batch_size)
+            ]
+            batch_results = pool.map(MH_hog_detection_single_node_wrapper, arguments_list)
+            all_results.extend(batch_results)
+
+    assert len(all_results) == n_MH, f"Expected {n_MH} results, but got {len(all_results)}"
+    return all_results

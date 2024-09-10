@@ -3,6 +3,10 @@ from numpy.random import binomial as _binomial
 from numpy.random import random as _random
 import random as _random_module
 
+
+
+from collections import defaultdict
+
 class Paths(object):
 	"""docstring for Paths"""
 	def __init__(self):
