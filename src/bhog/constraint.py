@@ -42,7 +42,7 @@ class Constraint():
 			for a MON model of max_order equal `order`
 		"""
 		assert isinstance(order, int) and order >= 0, "Order has to be non-negative integer."	
-		if type(self) == Constraint:
+		if type(self) is Constraint:
 			N = len(self._nodes)
 			return N**order * (N-1)
 		else:

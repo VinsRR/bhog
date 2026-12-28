@@ -115,11 +115,12 @@ class Paths(object):
 		print("total number of paths: {}".format(self._tot_number_of_paths))
 		print("length | total #,  # uniques | min #, max # |")
 		print("=============================================")
-		for l in range(max( self._paths)+1):
-			if l in self._paths:
-				print("{leng:6d} | {tot:7.2f},  {uniq:9.2f} | {mini:5.2f}, {maxi:5.2f} |".format(
-					leng = l, tot = sum(self._paths[l].values()), uniq = len(self._paths[l].keys()), mini = min(self._paths[l].values()), maxi = max(self._paths[l].values())))
-	
+		for length in range(max(self._paths) + 1):
+			if length in self._paths:
+				counts = self._paths[length].values()
+				print("{:6d} | {:7.2f},  {:9.2f} | {:5.2f}, {:5.2f} |".format(
+					length, sum(counts), len(counts), min(counts), max(counts)))
+
 	def train_test_split(self, train_percentage=0.8):
 		"""
 			Splits the Paths object into two Paths objects, at random.
@@ -129,8 +130,8 @@ class Paths(object):
 		"""
 		train = Paths()
 		test = Paths()
-		for l in self.lengths():
-			for path in self.paths_of_length(l):
+		for length in self.lengths():
+			for path in self.paths_of_length(length):
 				n = self.path_counter(path)
 				i = _binomial(n, train_percentage)
 				if i>0:

@@ -192,8 +192,6 @@ class BayesMultiOrderNetwork(object):
 						Product{j=1..n} Gamma(a_j)
 				B(a) = ----------------------------
 						Gamma( Sum_{j=1..n} a_j )
-			
-			Btw, this is a fraction, xD.
 
 			I compute the log of this function, which means the product 
 			becomes a sum.

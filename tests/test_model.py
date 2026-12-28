@@ -12,7 +12,7 @@ from bhog.paths import Paths
 from bhog.constraint import Constraint, NetworkConstraint
 from bhog.bmon import BayesMultiOrderNetwork, MultiOrderNetwork, opt_order_bayes_factors
 from bhog.hogdynamics import BHOG, BayesianEmissionModel, EmissionModel
-from bhog.transition_counts import *
+from bhog.transition_counts import Transitions, TransitionsEMS
 
 def test_BMON():
     seed_result = {
@@ -280,7 +280,7 @@ def test_bmon_adjacency_matrices():
         if start[0] == start[1]:
             assert start not in hon_node_to_index, "this history should not be in the matrix, because it is impossible by the constraint."
         else:
-            assert A[hon_node_to_index[start],node_to_index[end]] == 0, f"all should be zero."
+            assert A[hon_node_to_index[start],node_to_index[end]] == 0, "all should be zero."
     
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(1)
@@ -326,7 +326,7 @@ def test_bmon_adjacency_matrices():
         elif start == ("1","2") and end =="3":
             assert A[hon_node_to_index[start],node_to_index[end]] == 1
         else:
-            assert A[hon_node_to_index[start],node_to_index[end]] == 0, f"all should be zero."
+            assert A[hon_node_to_index[start],node_to_index[end]] == 0, "all should be zero."
     
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(1)
@@ -466,6 +466,7 @@ def test_MON_from_BMON():
 
 def test_EmissionModel():
     em = EmissionModel(dict(zip("abc", "007")))
+    assert em.nodes == ["a", "b", "c"] and em.groups == ["0", "0", "7"]
 
 def test_EmissionModel_from_BEM():
     bem = BayesianEmissionModel( dict(zip("abc", "007")))
@@ -492,11 +493,11 @@ def test_opt_order_bayes_factors():
 
     bmon = BayesMultiOrderNetwork(2,constraint=constraint)
     mon = bmon.sample_MON()
-    l = 10
+    length = 10
     n_paths = 500
     paths = Paths()
     for _ in range(n_paths):
-        paths.add_path(mon.generate_path(l))
+        paths.add_path(mon.generate_path(length))
 
     opt_order, _ = opt_order_bayes_factors(paths, max_order=3, constraint=constraint)
     assert opt_order == 2, "Wrong optimal order"
@@ -519,3 +520,4 @@ def test_generate_hog_paths():
 
     hog = bhog.sample_hog()
     paths = hog.generate_paths(2,3)
+    assert paths.total_number() == 2 and paths.lengths() == [2]
