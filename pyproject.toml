@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bhog"
+version = "0.1.0"
+description = "Bayesian detection of higher-order groups in paths on graphs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT AND CC-BY-4.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "Vincenzo Perri" },
+    { name = "Luka V. Petrović" },
+    { name = "Ingo Scholtes" },
+]
+dependencies = ["numpy", "scipy", "scikit-learn", "tqdm"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

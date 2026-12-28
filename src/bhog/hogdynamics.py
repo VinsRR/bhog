@@ -1,7 +1,7 @@
-from bmon import BayesMultiOrderNetwork, MultiOrderNetwork
-from transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
-from paths import Paths
-from constraint import NoConstraint
+from .bmon import BayesMultiOrderNetwork, MultiOrderNetwork
+from .transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
+from .paths import Paths
+from .constraint import NoConstraint
 from collections import Counter as _Counter
 from collections import defaultdict as _defaultdict
 from copy import deepcopy as _deepcopy
@@ -15,7 +15,7 @@ from tqdm import tqdm
 from  itertools import product
 
 from functools import lru_cache as _lru_cache
-from paths import canonical_nodes as _canonical_nodes
+from .paths import canonical_nodes as _canonical_nodes
 
 
 

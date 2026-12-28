@@ -1,0 +1,33 @@
+BHOG
+Copyright (c) 2022-2026 Vincenzo Perri, Luka V. Petrović and Ingo Scholtes
+Distributed under the MIT License (see LICENSE), except for the parts below.
+
+
+Code from "Learning the Markov Order of Paths in Graphs"
+
+Parts of this package come from the Bayesian multi-order network code that
+Luka V. Petrović and Ingo Scholtes wrote for
+
+    Luka V. Petrović and Ingo Scholtes. Learning the Markov Order of Paths in
+    Graphs. Proceedings of the ACM Web Conference 2022, pages 1559-1569.
+    https://doi.org/10.1145/3485447.3512091
+
+and published as
+
+    Bayesian Multi-Order Networks, version 1.0.0-alpha, 2021.
+    https://doi.org/10.5281/zenodo.4809434
+
+under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/).
+
+These parts are in the following files. All of them were changed since.
+
+    src/bhog/paths.py               the container for paths
+    src/bhog/constraint.py          which transitions are possible
+    src/bhog/transition_counts.py   the counts of transitions of every order
+    src/bhog/bmon.py                the multi-order network model and the
+                                    selection of its order
+    src/bhog/hogdynamics.py         only the formula of the likelihood in
+                                    loglh_node_counts_given_group
+
+The git tag 2022-09-markov-order-code holds them as they entered this project.

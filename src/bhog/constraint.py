@@ -2,7 +2,7 @@ from copy import deepcopy
 from collections import defaultdict as _defaultdict
 import numpy as _np
 import scipy.sparse as _sparse
-from paths import canonical_nodes as _canonical_nodes
+from .paths import canonical_nodes as _canonical_nodes
 
 
 

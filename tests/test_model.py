@@ -8,11 +8,11 @@ from math import isclose
 from itertools import combinations, permutations
 from collections import Counter
 
-from paths import Paths
-from constraint import Constraint, NetworkConstraint
-from bmon import BayesMultiOrderNetwork, MultiOrderNetwork, opt_order_bayes_factors
-from hogdynamics import BHOG, BayesianEmissionModel, EmissionModel
-from transition_counts import *
+from bhog.paths import Paths
+from bhog.constraint import Constraint, NetworkConstraint
+from bhog.bmon import BayesMultiOrderNetwork, MultiOrderNetwork, opt_order_bayes_factors
+from bhog.hogdynamics import BHOG, BayesianEmissionModel, EmissionModel
+from bhog.transition_counts import *
 
 def test_BMON():
     seed_result = {

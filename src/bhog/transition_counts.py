@@ -3,7 +3,7 @@ from collections import defaultdict as _defaultdict
 from collections import Counter as _Counter
 from copy import deepcopy as _deepcopy
 # from scipy.special import loggamma as _loggamma
-from constraint import Constraint as _Constraint
+from .constraint import Constraint as _Constraint
 
 
 

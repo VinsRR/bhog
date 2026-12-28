@@ -7,14 +7,14 @@ from scipy.special import gammainc as _gammainc
 import scipy.sparse as _sparse
 from sklearn.preprocessing import normalize
 
-from transition_counts import Transitions as _Transitions
-from transition_counts import TransitionsEMS as _TransitionsEMS
-from constraint import Constraint as _Constraint
-from paths import Paths
+from .transition_counts import Transitions as _Transitions
+from .transition_counts import TransitionsEMS as _TransitionsEMS
+from .constraint import Constraint as _Constraint
+from .paths import Paths
 
 from tqdm import tqdm
 from functools import lru_cache as _lru_cache
-from paths import canonical_nodes as _canonical_nodes
+from .paths import canonical_nodes as _canonical_nodes
 
 #################################################################################################
 #########################################               #########################################
@@ -480,7 +480,7 @@ def opt_order_bayes_factors(paths, max_order, eps = 150, constraint = None, alph
 	if constraint is None:
 		# default advertised by the signature but previously unhandled:
 		# BayesMultiOrderNetwork requires a Constraint for future_of().
-		from constraint import NoConstraint as _NoConstraint
+		from .constraint import NoConstraint as _NoConstraint
 		constraint = _NoConstraint(paths._nodes)
 	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
 	transitionsEMS.add_paths(paths)
