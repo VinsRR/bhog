@@ -1,164 +1,157 @@
-"""Fitting a BHOG model and predicting the next node.
+"""Fitting a BHOG model in one call, and predicting the next node.
 
-This is the high-level entry point an external user needs:
+`fit_bhog` searches for the best partition with merge-split moves, selects the
+Markov order with Bayes factors, and returns the expected model under the
+posterior: expected transition probabilities between groups, and expected
+probabilities of the nodes in each group.
 
-    fit_bhog(paths, max_order, max_n_groups)   -> (hog, node_to_group, order)
-    next_step_distribution(hog, history, node_to_index) -> P(next node | history)
-
-`fit_bhog` searches the partition space with the fast merge-split optimizer
-(`bhog.inference`, same objective as the reference implementation), selects the
-Markov order, and returns the posterior-expected HOG model (Bayesian-consensus
-transition matrices + expected emission probabilities) trained on `paths`.
-
-`next_step_distribution` combines the group-transition matrices with the
-emission probabilities, backing off to lower orders on unseen group histories
-and ignoring history nodes that were not seen during training.
+`next_step_distribution` combines the two into the probability of the next node.
 """
 
 import numpy as np
 
-from .paths import Paths                                    # noqa: F401
-from .constraint import NoConstraint, NetworkConstraint
-from .transition_counts import Transitions
+from .constraint import NetworkConstraint, NoConstraint
 from .hogdynamics import BHOG
-from .inference import (merge_split_hog_detection, IncrementalHOGScorer,
-                        order_by_bayes_factor)
-from .paths import canonical_nodes as _canonical_nodes
+from .inference import IncrementalHOGScorer, merge_split_hog_detection, order_by_bayes_factor
+from .paths import Paths
+from .transition_counts import Transitions
 
 
-def fit_bhog(paths_train, max_order, max_n_groups, constraint=None,
+def fit_bhog(paths, max_order, max_n_groups, constraint=None,
              n_rounds=12, seeds=3, start_B=2, seed_base=0,
-             group_alpha_0=1.0, emissions_alpha_0=1.0,
+             group_alpha_0=1.0, emissions_alpha_0=1.0, eps=150,
              force_order=None, node_to_group=None, return_info=False):
-    """Infer (partition, order) on `paths_train` with the fast optimizer, then
-    build the posterior-expected HOG model from the training paths.
+    """Find groups of nodes and the Markov order of the moves between them.
 
-    Returns (hog, node_to_group, order), or (hog, node_to_group, order, info)
-    when `return_info` -- `info` records everything a run needs to be described
-    in a results file (per-order marginal likelihoods, both order-selection
-    rules, the search budget and the prior).
+    `paths`            a `Paths` object, or any collection of sequences of nodes.
+    `max_order`        the longest memory to consider.
+    `max_n_groups`     the largest number of groups to consider.
+    `constraint`       a `NetworkConstraint` if only some transitions between
+                       nodes are possible.
+    `n_rounds`         rounds of the merge-split search.
+    `seeds`            how many searches to run, each from another random start;
+                       the best result counts. More of them, or more rounds, make
+                       it less likely to miss a better partition.
+    `start_B`          number of groups in the random partitions at the start.
+    `seed_base`        the searches use the seeds `seed_base + 1`, `seed_base + 2`,
+                       and so on. The same seeds always give the same result, and
+                       the global random state of numpy is left alone.
+    `group_alpha_0`,   concentration of the Dirichlet priors for the transitions
+    `emissions_alpha_0` between groups and for the nodes in a group. 1 is the
+                       uniform prior.
+    `eps`              how many times more likely an order has to be than every
+                       lower order to be selected. The default of 150 stands for
+                       "very strong" evidence (Kass and Raftery 1995); 1 gives
+                       the highest order that beats all lower ones.
+    `force_order`      use this order for the model, whatever the evidence.
+    `node_to_group`    use this partition instead of searching for one.
+    `return_info`      also return a dictionary that describes the fit: the
+                       log-likelihood of every order, the result of every search,
+                       and the settings.
 
-    Configuration switches (all defaulting to the paper's setting, so existing
-    callers are unaffected):
-
-    `force_order`      build the group dynamics at exactly this Markov order
-                       instead of the one the search selected. `force_order=1`
-                       is the first-order ablation (BHOG-K1): the partition is
-                       still searched under `max_order`, unless `max_order` is
-                       also 1, in which case the whole fit is first-order.
-    `node_to_group`    skip the partition search entirely and condition on this
-                       partition. Combined with `force_order` this gives the
-                       exact memory ablation: identical partition, identical
-                       emissions, only the order of the group dynamics differs.
-    `seed_base`        restarts use seeds `seed_base+1 .. seed_base+seeds`, so
-                       independent repetitions of the same fit are addressable.
-    `group_alpha_0` /  Dirichlet concentration of the group dynamics / the node
-    `emissions_alpha_0` emissions, used both in the search objective and in the
-                       posterior-expected model that is returned.
+    Returns `(hog, node_to_group, order)`, and the dictionary if asked for. `hog`
+    is the fitted model; it can generate paths, and `next_step_distribution`
+    predicts with it. Groups are numbered from 0.
     """
-    nodes = _canonical_nodes(paths_train._nodes)
-    seeds_used = list(range(seed_base + 1, seed_base + seeds + 1))
-    if node_to_group is not None:
-        z = dict(node_to_group)
-        k, per_seed, best_ll = None, [], None
+    if not isinstance(paths, Paths):
+        paths = Paths(paths)
+    nodes = paths.nodes
+    if not nodes:
+        raise ValueError("there are no paths to fit")
+    alphas = dict(group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0)
+
+    searched = node_to_group is None
+    seeds_used, per_seed = [], []
+    if searched:
+        best_loglh = -np.inf
+        for seed in range(seed_base + 1, seed_base + seeds + 1):
+            rng = np.random.RandomState(seed)
+            start = {node: rng.randint(min(start_B, max_n_groups)) for node in nodes}
+            _, groups, trace = merge_split_hog_detection(
+                paths, constraint, max_order, max_n_groups, start_node_to_group=start,
+                n_rounds=n_rounds, seed=seed, **alphas)
+            seeds_used.append(seed)
+            per_seed.append(float(max(trace)))
+            if per_seed[-1] > best_loglh:
+                best_loglh, best = per_seed[-1], groups
+        # number the groups from 0, in the order in which the nodes meet them
+        number = {}
+        for node in nodes:
+            number.setdefault(best[node], len(number))
+        node_to_group = {node: number[best[node]] for node in nodes}
     else:
-        best = (-np.inf, None, None)
-        per_seed = []
-        for s in seeds_used:
-            rng = np.random.RandomState(s)
-            st = {n: int(rng.randint(start_B)) for n in nodes}
-            np.random.seed(s)
-            k, z, ll = merge_split_hog_detection(
-                paths_train, constraint, max_order, max_n_groups,
-                start_node_to_group=st, n_rounds=n_rounds,
-                gibbs_occupied_only=True,
-                group_alpha_0=group_alpha_0,
-                emissions_alpha_0=emissions_alpha_0, progress=False)
-            per_seed.append(float(max(ll)))
-            if max(ll) > best[0]:
-                best = (max(ll), k, dict(z))
-        best_ll, k, z = best
+        node_to_group = dict(node_to_group)
 
-    # Per-order marginal likelihoods at the selected partition: this is what
-    # both order-selection rules read, and what the results files record. Only
-    # scored when a caller asks for it (or when there was no search to take the
-    # order from), so the default path costs exactly what it did before.
-    LH = order_argmax = order_bf = None
-    if return_info or k is None:
-        LH = IncrementalHOGScorer(
-            paths_train, nodes, max_order, z, group_alpha_0=group_alpha_0,
-            emissions_alpha_0=emissions_alpha_0,
-            constraint=constraint).per_order_loglh()
-        order_argmax = int(np.argmax(LH))
-        order_bf = int(order_by_bayes_factor(LH, eps=150))
-        if k is None:
-            k, best_ll = order_argmax, float(max(LH))
+    per_order_loglh = IncrementalHOGScorer(
+        paths, nodes, max_order, node_to_group, constraint=constraint, **alphas).per_order_loglh()
+    selected = order_by_bayes_factor(per_order_loglh, eps)
+    order = selected if force_order is None else force_order
 
-    order = int(k if force_order is None else force_order)
     if isinstance(constraint, NetworkConstraint):
-        group_constraint = constraint.relabel_nodes(z)
+        group_constraint = constraint.relabel_nodes(node_to_group)
     else:
-        group_constraint = NoConstraint(set(z.values()))
-    bhog = BHOG(group_K=order, group_constraint=group_constraint,
-                node_to_group=z, group_alpha_0=group_alpha_0,
-                emissions_alpha_0=emissions_alpha_0)
-    t = Transitions(order)
-    t.add_paths(paths_train)
-    bhog.HOGDynamics.observe_transitions(t.relabel_nodes(z))
-    bhog.node_emissions.observe_paths(paths_train)
-    hog = bhog.generate_hog_BaCon()          # posterior-expected model
+        group_constraint = NoConstraint(set(node_to_group.values()))
+    bhog = BHOG(order, group_constraint, node_to_group, **alphas)
+    transitions = Transitions(order)
+    transitions.add_paths(paths)
+    bhog.HOGDynamics.observe_transitions(transitions.relabel_nodes(node_to_group))
+    bhog.node_emissions.observe_paths(paths)
+    hog = bhog.generate_hog_BaCon()
     if not return_info:
-        return hog, z, order
+        return hog, node_to_group, order
+
     info = {
-        "order_used": order,
-        "order_search_argmax": order_argmax,
-        "order_bayes_factor_150": order_bf,
-        "forced_order": force_order,
-        "per_order_loglh": None if LH is None else [float(v) for v in LH],
-        "best_loglh": None if best_ll is None else float(best_ll),
+        "order": order,
+        "order_bayes_factor": selected,
+        "order_most_likely": int(np.argmax(per_order_loglh)),
+        "force_order": force_order,
+        "per_order_loglh": per_order_loglh,
+        "best_loglh": max(per_order_loglh),
         "per_seed_loglh": per_seed,
-        "B": len(set(z.values())),
-        "max_order": max_order, "max_n_groups": max_n_groups,
-        "n_rounds": n_rounds, "seeds": seeds_used,
-        "searched": node_to_group is None,
-        "group_alpha_0": float(group_alpha_0),
-        "emissions_alpha_0": float(emissions_alpha_0),
+        "n_groups": len(set(node_to_group.values())),
+        "searched": searched,
+        "seeds": seeds_used,
+        "n_rounds": n_rounds,
+        "max_order": max_order,
+        "max_n_groups": max_n_groups,
+        "eps": eps,
+        **alphas,
     }
-    return hog, z, order, info
+    return hog, node_to_group, order, info
 
 
-# backwards-compatible alias (earlier experiment scripts used this name)
-infer_bhog = fit_bhog
+def next_step_distribution(hog, history, node_to_index=None):
+    """The probability of every node to come next after `history`.
 
+    It sums, over the groups that may follow, the probability of the group given
+    the groups in the history times the probability of the node in that group.
+    Nodes in the history that the model does not know are skipped. If the model
+    has not seen the groups of the history in this order, it uses a shorter
+    history.
 
-def next_step_distribution(hog, hist, node_to_index):
-    """P(next node | hist) = sum_g P(next group = g | group history) * P(node | g),
-    using the expected transition matrices and emission probabilities."""
-    em = hog.emission_model
-    mon = hog.multi_order_network
-    K = mon.max_order
-    # drop history nodes unseen in training (they have no group); the remaining
-    # known suffix drives the prediction, with order-backoff below.
-    hist_groups = tuple(em.node_to_group[n] for n in hist if n in em.node_to_group)
-    q = np.zeros(len(node_to_index))
-    # back off to lower orders until the group-history has been seen (order 0,
-    # the marginal, always exists); avoids returning zero mass on novel prefixes.
-    row_index = None
-    order = min(len(hist_groups), K)
-    while order >= 0:
-        key = hist_groups[len(hist_groups) - order:] if order > 0 else tuple()
-        row_index = mon.hon_node_to_id[order].get(key)
-        if row_index is not None:
+    Returns a dictionary, or an array if `node_to_index` gives the position of
+    each node. The probabilities refer to groups: a `NetworkConstraint` rules out
+    groups that cannot be reached, not single nodes within them.
+    """
+    emissions = hog.emission_model
+    dynamics = hog.multi_order_network
+    groups = tuple(emissions.node_to_group[n] for n in history if n in emissions.node_to_group)
+
+    # order 0, the empty history, always exists
+    for order in range(min(len(groups), dynamics.max_order), -1, -1):
+        row = dynamics.hon_node_to_id[order].get(groups[len(groups) - order:])
+        if row is not None:
             break
-        order -= 1
-    if row_index is None:
-        return q
-    Trow = np.asarray(mon.Tmats[order][row_index].todense()).ravel()
-    for group, probs in em.group_to_node_to_probabilities.items():
-        g_idx = mon.node_to_id[group]
-        pg = Trow[g_idx]
-        if pg == 0:
-            continue
-        for node, pe in probs.items():
-            q[node_to_index[node]] += pg * pe
-    return q
+    to_group = np.asarray(dynamics.Tmats[order][row].todense()).ravel()
+
+    probability = {}
+    for group, nodes in emissions.group_to_node_to_probabilities.items():
+        p_group = to_group[dynamics.node_to_id[group]]
+        for node, p_node in nodes.items():
+            probability[node] = float(p_group * p_node)
+    if node_to_index is None:
+        return probability
+    out = np.zeros(len(node_to_index))
+    for node, p in probability.items():
+        out[node_to_index[node]] = p
+    return out

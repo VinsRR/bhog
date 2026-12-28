@@ -1,62 +1,79 @@
-"""BHOG -- Bayesian detection of higher-order mesoscale structures in pathway data.
+"""BHOG: Bayesian detection of higher-order groups in paths on graphs.
 
-Core package implementing the method of "Bayesian Detection of Mesoscale
-Structures in Pathway Data on Graphs": a generative model factorizing pathway
-data into per-group node emissions and a multi-order (higher-order Markov)
-model of group-to-group dynamics, with analytic Dirichlet-multinomial marginal
-likelihoods, Bayes-factor order selection, and stochastic optimization over
-the space of hard node partitions.
+The model describes a path in two steps: a group follows from the groups
+before it, with a memory of up to K steps, and each group emits a node. BHOG
+finds the groups and the length of the memory by their marginal likelihood.
 
-Typical usage
--------------
-    from bhog import Paths, fit_bhog, next_step_distribution
-
-    paths = Paths()
-    for seq in sequences:                       # tuples of hashable node ids
-        paths.add_path(tuple(seq))
+    from bhog import fit_bhog, next_step_distribution
 
     hog, node_to_group, order = fit_bhog(paths, max_order=3, max_n_groups=8)
-    p = next_step_distribution(hog, history, node_to_index)
+    next_step_distribution(hog, ("a", "b"))
 
-Lower-level control
--------------------
-* `merge_split_hog_detection` / `gibbs_hog_detection` /
-  `MH_hog_detection_incremental` (module `bhog.inference`): partition search on
-  the fast incremental scorer (`IncrementalHOGScorer`) -- O(K*d_v) per move
-  with exact undo; supports `NoConstraint` and `NetworkConstraint`.
-* `bhog.hogdynamics`: the model classes (`BHOG`, `HOG`, emission models) and the
-  reference implementation of the search (`MH_hog_detection`,
-  `exhaustive_hog_detection`) that the fast scorer is verified against.
-* `bhog.bmon`: the multi-order network model over an arbitrary state space
-  (`BayesMultiOrderNetwork`) and Bayes-factor order selection
-  (`opt_order_bayes_factors`).
-* `bhog.constraint`: graph constraints restricting admissible transitions.
+`paths` is any collection of sequences of nodes, or a `Paths` object.
+
+For more control:
+
+`bhog.inference`    the partition searches (`merge_split_hog_detection`,
+                    `gibbs_hog_detection`, `MH_hog_detection_incremental`) and the
+                    fast scorer they share (`IncrementalHOGScorer`)
+`bhog.hogdynamics`  the model (`BHOG`, `HOG`), and the slow searches that the fast
+                    ones are tested against
+`bhog.bmon`         the multi-order network model of paths, without groups, and
+                    the selection of its order
+`bhog.constraint`   which transitions are possible (`NetworkConstraint`)
 """
 
+from .bmon import (
+    BayesMultiOrderNetwork,
+    MultiOrderNetwork,
+    opt_order_bayes_factors,
+    probability_of_orders,
+)
+from .constraint import Constraint, NetworkConstraint, NoConstraint
+from .hogdynamics import (
+    BHOG,
+    HOG,
+    BayesianEmissionModel,
+    EmissionModel,
+    MH_hog_detection,
+    exhaustive_hog_detection,
+)
+from .inference import (
+    IncrementalHOGScorer,
+    MH_hog_detection_incremental,
+    gibbs_hog_detection,
+    merge_split_hog_detection,
+    order_by_bayes_factor,
+)
 from .paths import Paths, canonical_nodes
-from .constraint import Constraint, NoConstraint, NetworkConstraint
+from .prediction import fit_bhog, next_step_distribution
 from .transition_counts import Transitions, TransitionsEMS
-from .bmon import (MultiOrderNetwork, BayesMultiOrderNetwork,
-                   opt_order_bayes_factors, probability_of_orders)
-from .hogdynamics import (EmissionModel, BayesianEmissionModel, HOG, BHOG,
-                          exhaustive_hog_detection, MH_hog_detection)
-from .inference import (IncrementalHOGScorer, MH_hog_detection_incremental,
-                        gibbs_hog_detection, merge_split_hog_detection,
-                        order_by_bayes_factor)
-from .prediction import fit_bhog, infer_bhog, next_step_distribution
 
 __version__ = "0.1.0"
 
 __all__ = [
-    "Paths", "canonical_nodes",
-    "Constraint", "NoConstraint", "NetworkConstraint",
-    "Transitions", "TransitionsEMS",
-    "MultiOrderNetwork", "BayesMultiOrderNetwork",
-    "opt_order_bayes_factors", "probability_of_orders",
-    "EmissionModel", "BayesianEmissionModel", "HOG", "BHOG",
-    "exhaustive_hog_detection", "MH_hog_detection",
-    "IncrementalHOGScorer", "MH_hog_detection_incremental",
-    "gibbs_hog_detection", "merge_split_hog_detection", "order_by_bayes_factor",
-    "fit_bhog", "infer_bhog", "next_step_distribution",
-    "__version__",
+    "BHOG",
+    "HOG",
+    "BayesMultiOrderNetwork",
+    "BayesianEmissionModel",
+    "Constraint",
+    "EmissionModel",
+    "IncrementalHOGScorer",
+    "MH_hog_detection",
+    "MH_hog_detection_incremental",
+    "MultiOrderNetwork",
+    "NetworkConstraint",
+    "NoConstraint",
+    "Paths",
+    "Transitions",
+    "TransitionsEMS",
+    "canonical_nodes",
+    "exhaustive_hog_detection",
+    "fit_bhog",
+    "gibbs_hog_detection",
+    "merge_split_hog_detection",
+    "next_step_distribution",
+    "opt_order_bayes_factors",
+    "order_by_bayes_factor",
+    "probability_of_orders",
 ]
