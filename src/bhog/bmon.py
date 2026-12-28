@@ -1,7 +1,6 @@
 import numpy as _np
 from scipy.special import loggamma as _log_gamma
 import scipy.sparse as _sparse
-from sklearn.preprocessing import normalize
 
 from .transition_counts import Transitions as _Transitions
 from .transition_counts import TransitionsEMS as _TransitionsEMS
@@ -358,7 +357,9 @@ class BayesMultiOrderNetwork(object):
 		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
 		assert order>=0, "Order has to be nonnegative. order = "+str(order)		
 		A, hon_node_to_index, node_to_index = self.adjacency_matrix_BaCon(order)
-		return normalize(A, norm="l1", axis=1), hon_node_to_index, node_to_index
+		totals = _np.asarray(A.sum(axis = 1)).ravel()
+		A.data = A.data / _np.repeat(totals, _np.diff(A.indptr))
+		return A, hon_node_to_index, node_to_index
 
 	def generate_MON_BaCon(self,):
 		mon = MultiOrderNetwork(self.K, nodes=_canonical_nodes(self._constraint._nodes))

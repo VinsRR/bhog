@@ -15,7 +15,7 @@ authors = [
     { name = "Luka V. Petrović" },
     { name = "Ingo Scholtes" },
 ]
-dependencies = ["numpy", "scipy", "scikit-learn", "tqdm"]
+dependencies = ["numpy", "scipy", "tqdm"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
