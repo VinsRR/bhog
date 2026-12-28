@@ -46,17 +46,12 @@ import numpy as _np
 from collections import defaultdict as _defaultdict
 from collections import Counter as _Counter
 from scipy.special import loggamma as _loggamma
+from tqdm import tqdm as _tqdm
 
 from .transition_counts import TransitionsEMS as _TransitionsEMS
 from .constraint import NoConstraint as _NoConstraint
 from .constraint import NetworkConstraint as _NetworkConstraint
 from .paths import canonical_nodes as _canonical_nodes
-
-try:
-    from tqdm import tqdm as _tqdm
-except Exception:  # pragma: no cover
-    def _tqdm(x, **k):
-        return x
 
 
 class IncrementalHOGScorer(object):
@@ -126,6 +121,7 @@ class IncrementalHOGScorer(object):
         # (s, t, s_is_v, t_is_v) so edge images swap v's endpoint to b in one pass.
         if self.mode == 'network':
             self.node_edges = list(constraint._edges)
+            self._check_network()
             self.incident = _defaultdict(list)
             for (s, t) in self.node_edges:
                 self.incident[s].append((s, t, True, t == s))
@@ -140,6 +136,20 @@ class IncrementalHOGScorer(object):
 
         self._undo = None
         self._init_tables()
+
+    def _check_network(self):
+        """A network that does not fit the paths would give a meaningless score."""
+        unvisited = {n for edge in self.node_edges for n in edge} - set(self.nodes)
+        if unvisited:
+            raise ValueError(
+                f"no path visits {len(unvisited)} nodes of the network constraint, such as "
+                f"{_canonical_nodes(unvisited)[0]!r}: leave them out, they cannot get a group")
+        if self.K > 0:
+            edges = set(self.node_edges)
+            for (source,), target, _ in self.stat_items[1]:
+                if (source, target) not in edges:
+                    raise ValueError(f"a path goes from {source!r} to {target!r}, "
+                                     f"but the network constraint has no such edge")
 
     # ---- cached loggamma helpers -------------------------------------------
     def _lgag(self, x):
@@ -450,7 +460,7 @@ class IncrementalHOGScorer(object):
         undo['C_running'] = {}
         undo['Egroup'] = []
         undo['D'] = {}
-        dirty = set()
+        dirty = {}      # used as a set that keeps its order, so that sums are repeatable
 
         def bsnap(bk3):
             if bk3 in undo['bucket_created'] or bk3 in undo['buckets']:
@@ -492,7 +502,7 @@ class IncrementalHOGScorer(object):
             if N_new > 0:
                 bk[1][N_new] += 1
             bk[0] += (1 if N_new > 0 else 0) - (1 if N_old > 0 else 0)
-            dirty.add(bk3)
+            dirty[bk3] = True
 
         # (b) quotient-graph edge updates -> Egroup, D
         changedD = set()
@@ -520,17 +530,17 @@ class IncrementalHOGScorer(object):
                 if p in self.buckets[key]:
                     bk3 = (key[0], key[1], p)
                     bsnap(bk3)
-                    dirty.add(bk3)
+                    dirty[bk3] = True
 
         # (c) emission + occupied-group count; B_occ change touches order-0 buckets
         newF = self._update_emission(undo, a, b)
         if newF != self.F:
             for table in (0, 1):
                 key = (table, 0)
-                if None in self.buckets[key]:
+                if None in self.buckets.get(key, ()):
                     bk3 = (table, 0, None)
                     bsnap(bk3)
-                    dirty.add(bk3)
+                    dirty[bk3] = True
         self.F = newF
 
         # (d) recompute dirty buckets, update C_running
@@ -680,6 +690,22 @@ class IncrementalHOGScorer(object):
         return loglh, opt_k
 
 
+def _setup(paths, constraint, max_n_groups, start_node_to_group, seed):
+    """Nodes, constraint, starting partition and random numbers of a search."""
+    rng = _np.random if seed is None else _np.random.RandomState(seed)
+    nodes = _canonical_nodes(paths._nodes)
+    if constraint is None:
+        constraint = _NoConstraint(nodes)
+    if start_node_to_group is None:
+        return nodes, constraint, {n: rng.randint(max_n_groups) for n in nodes}, rng
+    start = {n: start_node_to_group[n] for n in nodes}
+    wrong = set(start.values()) - set(range(max_n_groups))
+    if wrong:
+        raise ValueError(f"the groups of the starting partition must be numbers from 0 to "
+                         f"{max_n_groups - 1}, not {_canonical_nodes(wrong)}")
+    return nodes, constraint, {n: int(group) for n, group in start.items()}, rng
+
+
 def MH_hog_detection_incremental(
         paths,
         constraint,
@@ -687,10 +713,10 @@ def MH_hog_detection_incremental(
         max_n_groups,
         start_node_to_group=None,
         n_iter=10_000,
-        eps=150,
         group_alpha_0=1,
         emissions_alpha_0=1,
-        progress=True,
+        seed=None,
+        progress=False,
         trace_every=None,
         trace=None,
 ):
@@ -700,7 +726,11 @@ def MH_hog_detection_incremental(
     so that with the same numpy seed it produces the same chain -- but evaluates
     each proposal incrementally instead of recomputing from scratch.
     Supports constraint=None / NoConstraint / NetworkConstraint.
-    Returns (opt_k_best, node_to_group_best, loglh_list).
+    Returns (order, node_to_group, loglh_list): the best partition visited, its
+    most likely order, and the log-likelihood after every step.
+
+    Without a `seed` the search uses the global random state of numpy; with one
+    it uses its own and leaves the global state alone.
 
     `trace_every=m` appends {'iter', 'loglh', 'partition'} snapshots of the
     CURRENT state every m iterations (plus iteration 0) to the list `trace`,
@@ -709,19 +739,10 @@ def MH_hog_detection_incremental(
     rebuilds the scorer from the paths, so chunking a run into k pieces pays
     that O(E*K) setup k times over.
     """
-    nodes = _canonical_nodes(paths._nodes)
-    if constraint is None:
-        constraint = _NoConstraint(nodes)
-    assert isinstance(constraint, (_NoConstraint, _NetworkConstraint)), \
-        "constraint must be None, NoConstraint or NetworkConstraint."
-
-    if start_node_to_group is None:
-        node_to_group_current = {n: _np.random.randint(max_n_groups) for n in nodes}
-    else:
-        node_to_group_current = dict(start_node_to_group)
-
+    nodes, constraint, start, rng = _setup(
+        paths, constraint, max_n_groups, start_node_to_group, seed)
     scorer = IncrementalHOGScorer(
-        paths, nodes, max_order, node_to_group_current,
+        paths, nodes, max_order, start,
         group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
         constraint=constraint)
 
@@ -736,12 +757,14 @@ def MH_hog_detection_incremental(
         trace.append({"iter": 0, "loglh": float(loglh_current),
                       "partition": dict(scorer.g)})
 
+    if max_n_groups < 2:
+        n_iter = 0      # there is no other group to move to
     iterator = _tqdm(range(n_iter)) if progress else range(n_iter)
     for _step in iterator:
-        change_node = _np.random.choice(nodes)
-        change_to_group = _np.random.randint(max_n_groups)
+        change_node = nodes[rng.randint(len(nodes))]
+        change_to_group = rng.randint(max_n_groups)
         while change_to_group == scorer.g[change_node]:
-            change_to_group = _np.random.randint(max_n_groups)
+            change_to_group = rng.randint(max_n_groups)
 
         opt_k_next, loglh_next = scorer.move_and_score(change_node, change_to_group)
 
@@ -752,7 +775,7 @@ def MH_hog_detection_incremental(
                 loglh_best = loglh_next
                 opt_k_best = opt_k_next
                 node_to_group_best = dict(scorer.g)
-        elif _np.random.sample() < _np.exp(loglh_next - loglh_current):
+        elif rng.random_sample() < _np.exp(loglh_next - loglh_current):
             accept = True
 
         if accept:
@@ -780,7 +803,8 @@ def gibbs_hog_detection(
         temperature=1.0,
         group_alpha_0=1,
         emissions_alpha_0=1,
-        progress=True,
+        seed=None,
+        progress=False,
 ):
     """Collapsed-Gibbs group detection.
 
@@ -795,22 +819,14 @@ def gibbs_hog_detection(
       * a (T_start, T_end) tuple anneals geometrically across sweeps -- explore
         hot, then settle into a good optimum -- which escapes the local optima
         that fixed-T Gibbs and greedy MH get stuck in.
-    Supports NoConstraint / NetworkConstraint. Returns
-    (opt_k_best, node_to_group_best, loglh_list) (one entry per node update).
+    Supports NoConstraint / NetworkConstraint. Returns (order, node_to_group,
+    loglh_list): the best partition visited, its most likely order, and the
+    log-likelihood after every node. For `seed` see MH_hog_detection_incremental.
     """
-    nodes = _canonical_nodes(paths._nodes)
-    if constraint is None:
-        constraint = _NoConstraint(nodes)
-    assert isinstance(constraint, (_NoConstraint, _NetworkConstraint)), \
-        "constraint must be None, NoConstraint or NetworkConstraint."
-
-    if start_node_to_group is None:
-        node_to_group_current = {n: _np.random.randint(max_n_groups) for n in nodes}
-    else:
-        node_to_group_current = dict(start_node_to_group)
-
+    nodes, constraint, start, rng = _setup(
+        paths, constraint, max_n_groups, start_node_to_group, seed)
     scorer = IncrementalHOGScorer(
-        paths, nodes, max_order, node_to_group_current,
+        paths, nodes, max_order, start,
         group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
         constraint=constraint)
 
@@ -834,12 +850,12 @@ def gibbs_hog_detection(
     for sweep in sweeps:
         T = schedule[sweep]
         order = list(nodes)
-        _np.random.shuffle(order)
+        rng.shuffle(order)
         for v in order:
             loglh, opt_k = scorer.conditional_scores(v, max_n_groups)
             w = _np.exp((loglh - loglh.max()) / T)
             w /= w.sum()
-            b_star = int(_np.random.choice(max_n_groups, p=w))
+            b_star = int(rng.choice(max_n_groups, p=w))
             if b_star != scorer.g[v]:
                 opt_k_current, loglh_current = scorer.move_and_score(v, b_star)
             else:
@@ -932,15 +948,16 @@ def merge_split_hog_detection(
         max_order,
         max_n_groups,
         start_node_to_group=None,
-        n_rounds=15,
+        n_rounds=12,
         split_inner_sweeps=3,
         inner_temperature=1.0,
         gibbs_temperature=0.2,
         merge_sample=4,
-        gibbs_occupied_only=False,
+        gibbs_occupied_only=True,
         group_alpha_0=1,
         emissions_alpha_0=1,
-        progress=True,
+        seed=None,
+        progress=False,
 ):
     """Group detection with merge-split moves for better optima.
 
@@ -956,22 +973,18 @@ def merge_split_hog_detection(
     (shallow basins) while merge-split changes the partition's topology (group
     count) that no single-node temperature can reach.
 
-    Supports NoConstraint / NetworkConstraint. Returns
-    (opt_k_best, node_to_group_best, loglh_list).
+    With `gibbs_occupied_only` the Gibbs sweeps move nodes only between groups
+    that are in use, so that new groups come from splits. The defaults are the
+    settings of the paper.
+
+    Supports NoConstraint / NetworkConstraint. Returns (order, node_to_group,
+    loglh_list): the best partition visited, its most likely order, and the
+    log-likelihood along the way. For `seed` see MH_hog_detection_incremental.
     """
-    nodes = _canonical_nodes(paths._nodes)
-    if constraint is None:
-        constraint = _NoConstraint(nodes)
-    assert isinstance(constraint, (_NoConstraint, _NetworkConstraint)), \
-        "constraint must be None, NoConstraint or NetworkConstraint."
-
-    if start_node_to_group is None:
-        node_to_group_current = {n: _np.random.randint(max_n_groups) for n in nodes}
-    else:
-        node_to_group_current = dict(start_node_to_group)
-
+    nodes, constraint, start, rng = _setup(
+        paths, constraint, max_n_groups, start_node_to_group, seed)
     scorer = IncrementalHOGScorer(
-        paths, nodes, max_order, node_to_group_current,
+        paths, nodes, max_order, start,
         group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
         constraint=constraint)
 
@@ -993,7 +1006,6 @@ def merge_split_hog_detection(
     opt_k_best = opt_k_current
     node_to_group_best = dict(scorer.g)
     loglh_list = [loglh_current]
-    rng = _np.random
 
     def track():
         nonlocal loglh_best, opt_k_best, node_to_group_best
@@ -1062,7 +1074,7 @@ def merge_split_hog_detection(
             if not others:
                 break
             if len(others) > merge_sample:
-                others = list(rng.choice(others, merge_sample, replace=False))
+                others = [int(r) for r in rng.choice(others, merge_sample, replace=False)]
             best_r, best_L, best_k = None, loglh_current, opt_k_current
             for r in others:
                 logs, k, L = _merge_into(scorer, s, r)
@@ -1077,18 +1089,16 @@ def merge_split_hog_detection(
     return opt_k_best, node_to_group_best, loglh_list
 
 
-
 def order_by_bayes_factor(per_order_loglh, eps=150.0):
     """Select the Markov order by the paper's Bayes-factor rule: the LARGEST
     order k that is at least `eps` times more likely than every SMALLER order,
     i.e. LH(k) >= LH(j) + log(eps) for all j < k (Kass & Raftery "very strong"
     threshold eps = 150). eps = 1 recovers the "beats all smaller orders"
     (near-argmax) criterion. This matches bmon.opt_order_bayes_factors but takes
-    a precomputed LH vector (e.g. from IncrementalHOGScorer.per_order_loglh),
-    so it can report the order consistently with the paper for any partition --
-    the reference search (MH_hog_detection) instead reported argmax (eps=1)."""
-    import math
-    log_eps = math.log(eps)
+    the log-likelihoods of all orders, e.g. from
+    IncrementalHOGScorer.per_order_loglh. The searches report the most likely
+    order instead."""
+    log_eps = _np.log(eps)
     opt = 0
     for k in range(1, len(per_order_loglh)):
         if all(per_order_loglh[k] >= per_order_loglh[j] + log_eps

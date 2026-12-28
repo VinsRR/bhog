@@ -36,7 +36,7 @@ def assert_same_scores(scorer, reference):
 
 @pytest.mark.parametrize("many_groups", [False, True], ids=["few groups", "many groups"])
 @pytest.mark.parametrize("alphas", [(1.0, 1.0), (0.3, 3.0)], ids=str)
-@pytest.mark.parametrize("max_order", [1, 2, 3])
+@pytest.mark.parametrize("max_order", [0, 1, 2, 3])
 def test_every_move_and_undo(case, max_order, alphas, many_groups):
     paths, constraint = case
     nodes = canonical_nodes(paths._nodes)
@@ -72,6 +72,22 @@ def test_same_chain_as_the_reference_search(case):
     np.testing.assert_allclose(trace, trace_ref, rtol=0, atol=TOLERANCE)
     assert groups == groups_ref
     assert order == order_ref
+
+
+def test_search_with_a_single_group():
+    paths = hidden_order_paths(n_paths=5)
+    for search in (MH_hog_detection, MH_hog_detection_incremental):
+        _, groups, trace = search(paths, None, 1, 1, n_iter=10)
+        assert set(groups.values()) == {0} and len(trace) == 1
+
+
+def test_starting_partition_has_to_fit():
+    paths = hidden_order_paths(n_paths=5)
+    start = {node: 0 for node in paths.nodes}
+    with pytest.raises(ValueError, match=r"from 0 to 2, not \[3\]"):
+        MH_hog_detection_incremental(paths, None, 1, 3, start_node_to_group={**start, "x0": 3})
+    with pytest.raises(KeyError):
+        MH_hog_detection_incremental(paths, None, 1, 3, start_node_to_group={"x0": 0})
 
 
 def test_snapshots_of_the_chain():

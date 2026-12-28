@@ -9,6 +9,8 @@ from data import same_partition
 from bhog import (
     BHOG,
     BayesMultiOrderNetwork,
+    MH_hog_detection,
+    MH_hog_detection_incremental,
     MultiOrderNetwork,
     NetworkConstraint,
     NoConstraint,
@@ -32,6 +34,17 @@ def test_generated_paths_keep_the_nodes(nodes, order):
     paths = hog.generate_paths(20, 6)
     assert paths.total_number() == 20 and paths.lengths() == [5]
     assert {(type(node), node) for node in paths._nodes} == {(type(node), node) for node in nodes}
+
+
+@pytest.mark.parametrize("nodes", NODES.values(), ids=NODES)
+def test_searches_accept_any_kind_of_node(nodes):
+    rng = np.random.default_rng(0)
+    paths = Paths([tuple(nodes[i] for i in rng.integers(4, size=8)) for _ in range(10)])
+    a = MH_hog_detection(paths, None, 1, 3, n_iter=30, seed=1)
+    b = MH_hog_detection_incremental(paths, None, 1, 3, n_iter=30, seed=1)
+    # partitions that differ only in the names of the groups are equally good
+    assert same_partition(a[1], b[1]) and set(a[1]) == set(nodes)
+    assert set(fit_bhog(paths, 1, 3)[1]) == set(nodes)
 
 
 def test_order_zero_draws_independent_nodes():

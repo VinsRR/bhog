@@ -2,7 +2,7 @@
 
 import pytest
 
-from bhog import IncrementalHOGScorer, NetworkConstraint, NoConstraint, Paths
+from bhog import IncrementalHOGScorer, NetworkConstraint, NoConstraint, Paths, fit_bhog
 
 EDGES = [("a", "b"), ("b", "c"), ("c", "a"), ("a", "c")]
 
@@ -38,3 +38,11 @@ def test_adjacency_matrix():
 def test_network_between_groups():
     network = NetworkConstraint("abc", EDGES).relabel_nodes({"a": 0, "b": 1, "c": 1})
     assert network == NetworkConstraint([0, 1], [(0, 1), (1, 1), (1, 0)])
+
+
+def test_network_that_does_not_fit_the_paths():
+    with pytest.raises(ValueError, match="from 'b' to 'a', but the network"):
+        fit_bhog(Paths(["abab"]), 1, 2, constraint=NetworkConstraint("ab", [("a", "b")]))
+    with pytest.raises(ValueError, match="no path visits 1 nodes of the network constraint, such as 'c'"):
+        fit_bhog(Paths(["abab"]), 1, 2, constraint=NetworkConstraint(
+            "abc", [("a", "b"), ("b", "a"), ("b", "c")]))
