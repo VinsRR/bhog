@@ -867,3 +867,376 @@ def MH_hog_detection_incremental(
     if trace_every:
         return opt_k_best, node_to_group_best, loglh_list, trace
     return opt_k_best, node_to_group_best, loglh_list
+
+
+def gibbs_hog_detection(
+        paths,
+        constraint,
+        max_order,
+        max_n_groups,
+        start_node_to_group=None,
+        n_sweeps=20,
+        temperature=1.0,
+        group_alpha_0=1,
+        emissions_alpha_0=1,
+        partition_prior=False,
+        emission_weight=1.0,
+        emission_model='dirichlet',
+        emission_c=1.0,
+        progress=True,
+):
+    """Collapsed-Gibbs group detection.
+
+    Each sweep visits every node once (random order); for the visited node it
+    scores assigning it to *every* group (collapsed marginal likelihood, the same
+    max_k LH(k) objective the other samplers optimise), forms a categorical from
+    the softmax of those scores, and samples the node's group -- no accept/reject.
+
+    `temperature` controls exploration vs optimisation:
+      * a float < 1 sharpens toward greedy / coordinate-ascent; T = 1 is the
+        Gibbs sampler of exp(profile-loglh);
+      * a (T_start, T_end) tuple anneals geometrically across sweeps -- explore
+        hot, then settle into a good optimum -- which escapes the local optima
+        that fixed-T Gibbs and greedy MH get stuck in.
+    Supports NoConstraint / NetworkConstraint. Returns
+    (opt_k_best, node_to_group_best, loglh_list) (one entry per node update).
+    """
+    nodes = _canonical_nodes(paths._nodes)
+    if constraint is None:
+        constraint = _NoConstraint(nodes)
+    assert isinstance(constraint, (_NoConstraint, _NetworkConstraint)), \
+        "constraint must be None, NoConstraint or NetworkConstraint."
+
+    if start_node_to_group is None:
+        node_to_group_current = {n: _np.random.randint(max_n_groups) for n in nodes}
+    else:
+        node_to_group_current = dict(start_node_to_group)
+
+    scorer = IncrementalHOGScorer(
+        paths, nodes, max_order, node_to_group_current,
+        group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
+        constraint=constraint, partition_prior=partition_prior,
+        emission_weight=emission_weight, emission_model=emission_model,
+        emission_c=emission_c)
+
+    # temperature schedule per sweep (geometric if a (start, end) pair is given)
+    if isinstance(temperature, (tuple, list)):
+        t0, t1 = float(temperature[0]), float(temperature[1])
+        if n_sweeps > 1:
+            schedule = [t0 * (t1 / t0) ** (s / (n_sweeps - 1)) for s in range(n_sweeps)]
+        else:
+            schedule = [t1]
+    else:
+        schedule = [float(temperature)] * n_sweeps
+
+    opt_k_current, loglh_current = scorer.score()
+    loglh_best = loglh_current
+    opt_k_best = opt_k_current
+    node_to_group_best = dict(scorer.g)
+    loglh_list = [loglh_current]
+
+    sweeps = _tqdm(range(n_sweeps)) if progress else range(n_sweeps)
+    for sweep in sweeps:
+        T = schedule[sweep]
+        order = list(nodes)
+        _np.random.shuffle(order)
+        for v in order:
+            loglh, opt_k = scorer.conditional_scores(v, max_n_groups)
+            w = _np.exp((loglh - loglh.max()) / T)
+            w /= w.sum()
+            b_star = int(_np.random.choice(max_n_groups, p=w))
+            if b_star != scorer.g[v]:
+                opt_k_current, loglh_current = scorer.move_and_score(v, b_star)
+            else:
+                loglh_current = float(loglh[b_star])
+                opt_k_current = int(opt_k[b_star])
+            if loglh_current > loglh_best:
+                loglh_best = loglh_current
+                opt_k_best = opt_k_current
+                node_to_group_best = dict(scorer.g)
+            loglh_list.append(loglh_current)
+
+    return opt_k_best, node_to_group_best, loglh_list
+
+
+# ============================================================================
+#  Merge-split moves: large coordinated changes for better optima
+# ============================================================================
+#
+#  Single-node moves (MH / Gibbs) get trapped in local optima: to merge two
+#  groups that should be one, or split one that should be two, they must pass
+#  through many low-probability intermediate partitions. Merge-split makes those
+#  changes in one coordinated proposal:
+#
+#    * merge(s -> r): move every node of group s into group r.
+#    * split(r -> r, r'): partition r's nodes into two groups, where the
+#      bipartition is *proposed* by a short restricted Gibbs over r's nodes
+#      constrained to the two labels (so it is a sensible split, not random).
+#
+#  At BHOG's loglh scale (deltas of hundreds of nats) temperature-based
+#  acceptance is effectively greedy, so the gain comes from better *proposals*,
+#  accepted greedily. Compound moves are rolled back exactly on rejection via
+#  apply_moves/revert_moves (the per-move undo logs reverted in reverse).
+
+
+def _occupied_groups(scorer):
+    return [grp for grp, s in scorer.group_size.items() if s > 0]
+
+
+def _free_group_label(scorer, max_n_groups):
+    for grp in range(max_n_groups):
+        if scorer.group_size.get(grp, 0) == 0:
+            return grp
+    return None
+
+
+def _restricted_split(scorer, r, rp, inner_sweeps, inner_T, rng):
+    """Propose a split of group r into (r, rp) via a short restricted Gibbs over
+    r's nodes constrained to the two labels. Applies the moves; returns
+    (logs, opt_k, loglh). Keep with nothing / roll back with revert_moves(logs)."""
+    nodes_r = [v for v in scorer.nodes if scorer.g[v] == r]
+    logs = []
+    if len(nodes_r) < 2:
+        k, L = scorer.score()
+        return logs, k, L
+    # seed: send a random ~half of the nodes to the new label
+    for v in nodes_r:
+        if rng.random() < 0.5:
+            scorer.move_and_score(v, rp)
+            logs.append(scorer._undo)
+    cands = (r, rp)
+    for _ in range(inner_sweeps):
+        rng.shuffle(nodes_r)
+        for v in nodes_r:
+            sc = scorer.conditional_scores_subset(v, cands)
+            L0, L1 = sc[0][1], sc[1][1]
+            m = L0 if L0 > L1 else L1
+            w0 = _np.exp((L0 - m) / inner_T)
+            w1 = _np.exp((L1 - m) / inner_T)
+            b = r if rng.random() < w0 / (w0 + w1) else rp
+            if b != scorer.g[v]:
+                scorer.move_and_score(v, b)
+                logs.append(scorer._undo)
+    k, L = scorer.score()
+    return logs, k, L
+
+
+def _split_global_refine(scorer, r, rp, inner_sweeps, inner_T, rng, max_n_groups):
+    """Split-then-global-refine: seed a bipartition of group r into (r, rp) to
+    give the new label a critical mass, then refine those nodes over *all* groups
+    (full conditional) -- so a node freed from r can also land in a third existing
+    group, not only r or rp. Applies the moves; returns (logs, opt_k, loglh)."""
+    nodes_r = [v for v in scorer.nodes if scorer.g[v] == r]
+    logs = []
+    if len(nodes_r) < 2:
+        k, L = scorer.score()
+        return logs, k, L
+    for v in nodes_r:                       # seed: ~half to the new label
+        if rng.random() < 0.5:
+            scorer.move_and_score(v, rp)
+            logs.append(scorer._undo)
+    for _ in range(inner_sweeps):           # refine over ALL groups
+        rng.shuffle(nodes_r)
+        for v in nodes_r:
+            loglh, _ = scorer.conditional_scores(v, max_n_groups)
+            w = _np.exp((loglh - loglh.max()) / inner_T)
+            w /= w.sum()
+            b = int(rng.choice(max_n_groups, p=w))
+            if b != scorer.g[v]:
+                scorer.move_and_score(v, b)
+                logs.append(scorer._undo)
+    k, L = scorer.score()
+    return logs, k, L
+
+
+def _merge_into(scorer, s, r):
+    """Move every node of group s into group r. Returns (logs, opt_k, loglh)."""
+    logs = []
+    k, L = scorer.score()
+    for v in [n for n in scorer.nodes if scorer.g[n] == s]:
+        k, L = scorer.move_and_score(v, r)
+        logs.append(scorer._undo)
+    return logs, k, L
+
+
+def merge_split_hog_detection(
+        paths,
+        constraint,
+        max_order,
+        max_n_groups,
+        start_node_to_group=None,
+        n_rounds=15,
+        split_inner_sweeps=3,
+        inner_temperature=1.0,
+        gibbs_temperature=0.2,
+        merge_sample=4,
+        split_global=False,
+        gibbs_occupied_only=False,
+        group_alpha_0=1,
+        emissions_alpha_0=1,
+        partition_prior=False,
+        emission_weight=1.0,
+        emission_model='dirichlet',
+        emission_c=1.0,
+        progress=True,
+):
+    """Group detection with merge-split moves for better optima.
+
+    Each round: (A) one collapsed-Gibbs sweep (local refinement), then
+    (B) try to split every occupied group (restricted-Gibbs proposal), then
+    (C) try the best merge for every occupied group. Merge/split are accepted
+    greedily (any improvement); their value is reaching partitions -- with a
+    different number of groups -- that single-node moves cannot easily reach.
+
+    `gibbs_temperature` controls the inner Gibbs sweeps and may be a float or a
+    (T_start, T_end) pair annealed geometrically across rounds -- combining the
+    two complementary escapes: annealing diversifies the single-node refinement
+    (shallow basins) while merge-split changes the partition's topology (group
+    count) that no single-node temperature can reach.
+
+    Supports NoConstraint / NetworkConstraint. Returns
+    (opt_k_best, node_to_group_best, loglh_list).
+    """
+    nodes = _canonical_nodes(paths._nodes)
+    if constraint is None:
+        constraint = _NoConstraint(nodes)
+    assert isinstance(constraint, (_NoConstraint, _NetworkConstraint)), \
+        "constraint must be None, NoConstraint or NetworkConstraint."
+
+    if start_node_to_group is None:
+        node_to_group_current = {n: _np.random.randint(max_n_groups) for n in nodes}
+    else:
+        node_to_group_current = dict(start_node_to_group)
+
+    scorer = IncrementalHOGScorer(
+        paths, nodes, max_order, node_to_group_current,
+        group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
+        constraint=constraint, partition_prior=partition_prior,
+        emission_weight=emission_weight, emission_model=emission_model,
+        emission_c=emission_c)
+
+    # per-round temperature for the inner Gibbs sweeps (geometric anneal if a
+    # (T_start, T_end) pair is given); the merge/split acceptance stays greedy
+    # because those deltas are hundreds of nats -- temperature there is a no-op.
+    if isinstance(gibbs_temperature, (tuple, list)):
+        t0, t1 = float(gibbs_temperature[0]), float(gibbs_temperature[1])
+        if n_rounds > 1:
+            gibbs_schedule = [t0 * (t1 / t0) ** (s / (n_rounds - 1))
+                              for s in range(n_rounds)]
+        else:
+            gibbs_schedule = [t1]
+    else:
+        gibbs_schedule = [float(gibbs_temperature)] * n_rounds
+
+    opt_k_current, loglh_current = scorer.score()
+    loglh_best = loglh_current
+    opt_k_best = opt_k_current
+    node_to_group_best = dict(scorer.g)
+    loglh_list = [loglh_current]
+    rng = _np.random
+
+    def track():
+        nonlocal loglh_best, opt_k_best, node_to_group_best
+        if loglh_current > loglh_best:
+            loglh_best = loglh_current
+            opt_k_best = opt_k_current
+            node_to_group_best = dict(scorer.g)
+        loglh_list.append(loglh_current)
+
+    rounds = _tqdm(range(n_rounds)) if progress else range(n_rounds)
+    for rnd in rounds:
+        T_gibbs = gibbs_schedule[rnd]
+        # (A) collapsed-Gibbs sweep -- local refinement. With gibbs_occupied_only
+        # the sweep refines among *occupied* groups (it does not create groups),
+        # so free labels remain and splits become the group-creation mechanism.
+        order = list(nodes)
+        rng.shuffle(order)
+        if gibbs_occupied_only:
+            cand = _occupied_groups(scorer)
+            for v in order:
+                sc = scorer.conditional_scores_subset(v, cand)
+                Ls = _np.array([s[1] for s in sc])
+                w = _np.exp((Ls - Ls.max()) / T_gibbs)
+                w /= w.sum()
+                j = int(rng.choice(len(cand), p=w))
+                b_star = cand[j]
+                if b_star != scorer.g[v]:
+                    opt_k_current, loglh_current = scorer.move_and_score(v, b_star)
+                else:
+                    loglh_current = float(Ls[j])
+                    opt_k_current = int(sc[j][0])
+                track()
+        else:
+            for v in order:
+                loglh, opt_k = scorer.conditional_scores(v, max_n_groups)
+                w = _np.exp((loglh - loglh.max()) / T_gibbs)
+                w /= w.sum()
+                b_star = int(rng.choice(max_n_groups, p=w))
+                if b_star != scorer.g[v]:
+                    opt_k_current, loglh_current = scorer.move_and_score(v, b_star)
+                else:
+                    loglh_current = float(loglh[b_star])
+                    opt_k_current = int(opt_k[b_star])
+                track()
+
+        # (B) try to split each occupied group (greedy accept)
+        for r in _occupied_groups(scorer):
+            if scorer.group_size.get(r, 0) < 2:
+                continue
+            rp = _free_group_label(scorer, max_n_groups)
+            if rp is None:
+                break
+            if split_global:
+                logs, k, L = _split_global_refine(
+                    scorer, r, rp, split_inner_sweeps, inner_temperature, rng,
+                    max_n_groups)
+            else:
+                logs, k, L = _restricted_split(
+                    scorer, r, rp, split_inner_sweeps, inner_temperature, rng)
+            if L > loglh_current + 1e-9:
+                opt_k_current, loglh_current = k, L
+            else:
+                scorer.revert_moves(logs)
+            track()
+
+        # (C) try the best merge for each occupied group (greedy accept)
+        for s in _occupied_groups(scorer):
+            if scorer.group_size.get(s, 0) == 0:
+                continue
+            others = [grp for grp in _occupied_groups(scorer) if grp != s]
+            if not others:
+                break
+            if len(others) > merge_sample:
+                others = list(rng.choice(others, merge_sample, replace=False))
+            best_r, best_L, best_k = None, loglh_current, opt_k_current
+            for r in others:
+                logs, k, L = _merge_into(scorer, s, r)
+                scorer.revert_moves(logs)
+                if L > best_L + 1e-9:
+                    best_L, best_r, best_k = L, r, k
+            if best_r is not None:
+                _merge_into(scorer, s, best_r)
+                opt_k_current, loglh_current = best_k, best_L
+            track()
+
+    return opt_k_best, node_to_group_best, loglh_list
+
+
+
+def order_by_bayes_factor(per_order_loglh, eps=150.0):
+    """Select the Markov order by the paper's Bayes-factor rule: the LARGEST
+    order k that is at least `eps` times more likely than every SMALLER order,
+    i.e. LH(k) >= LH(j) + log(eps) for all j < k (Kass & Raftery "very strong"
+    threshold eps = 150). eps = 1 recovers the "beats all smaller orders"
+    (near-argmax) criterion. This matches bmon.opt_order_bayes_factors but takes
+    a precomputed LH vector (e.g. from IncrementalHOGScorer.per_order_loglh),
+    so it can report the order consistently with the paper for any partition --
+    the reference search (MH_hog_detection) instead reported argmax (eps=1)."""
+    import math
+    log_eps = math.log(eps)
+    opt = 0
+    for k in range(1, len(per_order_loglh)):
+        if all(per_order_loglh[k] >= per_order_loglh[j] + log_eps
+               for j in range(k)):
+            opt = k
+    return opt
