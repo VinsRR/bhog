@@ -1,0 +1,4 @@
+graft tests
+graft benchmarks
+include CHANGELOG.md CITATION.cff HISTORY.md
+global-exclude __pycache__ *.py[cod] .DS_Store

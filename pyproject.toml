@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bhog"
 version = "0.1.0"
-description = "Bayesian detection of higher-order groups in paths on graphs"
+description = "Find groups of nodes, and the memory of paths between them, in data about paths on graphs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT AND CC-BY-4.0"
@@ -15,10 +15,50 @@ authors = [
     { name = "Luka V. Petrović" },
     { name = "Ingo Scholtes" },
 ]
-dependencies = ["numpy", "scipy", "tqdm"]
+maintainers = [
+    { name = "Vincenzo Perri", email = "vincenzo.perri@isi.it" },
+]
+keywords = [
+    "Bayesian inference",
+    "community detection",
+    "higher-order networks",
+    "Markov chains",
+    "networks",
+    "paths",
+    "stochastic block model",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+# The oldest NumPy and SciPy here are tested, see .github/workflows/tests.yml.
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "tqdm>=4.60",
+]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["build", "pytest", "ruff", "twine"]
+
+[project.urls]
+Homepage = "https://github.com/VinsRR/bhog"
+Paper = "https://arxiv.org/abs/2301.11120"
+History = "https://github.com/VinsRR/bhog/blob/main/HISTORY.md"
+Changelog = "https://github.com/VinsRR/bhog/blob/main/CHANGELOG.md"
+Issues = "https://github.com/VinsRR/bhog/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
