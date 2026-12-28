@@ -1,0 +1,68 @@
+cff-version: 1.2.0
+message: "If you use BHOG, please cite the paper."
+title: "BHOG: Bayesian detection of higher-order groups in paths on graphs"
+type: software
+version: 0.1.0
+repository-code: "https://github.com/VinsRR/bhog"
+authors:
+  - family-names: Perri
+    given-names: Vincenzo
+    affiliation: ISI Foundation
+    orcid: "https://orcid.org/0000-0002-4203-1177"
+  - family-names: Petrović
+    given-names: Luka V.
+    orcid: "https://orcid.org/0000-0003-2703-1977"
+  - family-names: Scholtes
+    given-names: Ingo
+    orcid: "https://orcid.org/0000-0003-2253-0216"
+keywords:
+  - Bayesian inference
+  - community detection
+  - higher-order networks
+  - Markov chains
+  - paths
+preferred-citation:
+  type: article
+  title: "Bayesian Detection of Mesoscale Structures in Pathway Data on Graphs"
+  authors:
+    - family-names: Perri
+      given-names: Vincenzo
+      orcid: "https://orcid.org/0000-0002-4203-1177"
+    - family-names: Petrović
+      given-names: Luka V.
+      orcid: "https://orcid.org/0000-0003-2703-1977"
+    - family-names: Scholtes
+      given-names: Ingo
+      orcid: "https://orcid.org/0000-0003-2253-0216"
+  journal: "arXiv preprint arXiv:2301.11120"
+  year: 2023
+  doi: 10.48550/arXiv.2301.11120
+  url: "https://arxiv.org/abs/2301.11120"
+references:
+  - type: conference-paper
+    title: "Learning the Markov Order of Paths in Graphs"
+    authors:
+      - family-names: Petrović
+        given-names: Luka V.
+      - family-names: Scholtes
+        given-names: Ingo
+    collection-title: "Proceedings of the ACM Web Conference 2022"
+    conference:
+      name: "ACM Web Conference 2022"
+    start: 1559
+    end: 1569
+    year: 2022
+    doi: 10.1145/3485447.3512091
+    notes: "Parts of BHOG come from the code of this paper."
+  - type: software
+    title: "Bayesian Multi-Order Networks"
+    authors:
+      - family-names: Petrović
+        given-names: Luka V.
+      - family-names: Scholtes
+        given-names: Ingo
+    version: 1.0.0-alpha
+    year: 2021
+    doi: 10.5281/zenodo.4809434
+    license: CC-BY-4.0
+    notes: "The code that parts of BHOG come from."

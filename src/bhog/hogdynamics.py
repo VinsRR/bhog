@@ -1,3 +1,11 @@
+"""The model of higher-order groups, and two slow but simple searches for the groups.
+
+The formula of the likelihood in loglh_node_counts_given_group comes from
+"Bayesian Multi-Order Networks" by Luka V. Petrović and Ingo Scholtes, the code
+of their paper "Learning the Markov Order of Paths in Graphs" (2022):
+https://doi.org/10.5281/zenodo.4809434, CC BY 4.0. NOTICE has the details.
+"""
+
 from .bmon import BayesMultiOrderNetwork, MultiOrderNetwork
 from .transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
 from .paths import Paths

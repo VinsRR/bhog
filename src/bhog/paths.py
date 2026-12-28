@@ -1,3 +1,11 @@
+"""A container for paths.
+
+Parts of this file come from "Bayesian Multi-Order Networks" by Luka V. Petrović
+and Ingo Scholtes, the code of their paper "Learning the Markov Order of Paths
+in Graphs" (2022): https://doi.org/10.5281/zenodo.4809434, CC BY 4.0. It was
+changed since. NOTICE has the details.
+"""
+
 from collections import defaultdict as _defaultdict
 from numpy.random import binomial as _binomial
 

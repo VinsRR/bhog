@@ -1,3 +1,11 @@
+"""The multi-order network model of paths, and the selection of its order.
+
+Parts of this file come from "Bayesian Multi-Order Networks" by Luka V. Petrović
+and Ingo Scholtes, the code of their paper "Learning the Markov Order of Paths
+in Graphs" (2022): https://doi.org/10.5281/zenodo.4809434, CC BY 4.0. It was
+changed since. NOTICE has the details.
+"""
+
 import numpy as _np
 from scipy.special import loggamma as _log_gamma
 import scipy.sparse as _sparse
@@ -10,12 +18,6 @@ from .paths import Paths
 from tqdm import tqdm
 from functools import lru_cache as _lru_cache
 from .paths import canonical_nodes as _canonical_nodes
-
-#################################################################################################
-#########################################               #########################################
-#########################################     B-MultiOrderNetwork     #########################################
-#########################################               #########################################
-#################################################################################################
 
 def log(x):
 	return _np.log(x)
