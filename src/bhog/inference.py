@@ -68,10 +68,7 @@ class IncrementalHOGScorer(object):
     """
 
     def __init__(self, paths, nodes, max_order, node_to_group,
-                 group_alpha_0=1.0, emissions_alpha_0=1.0, constraint=None,
-                 partition_prior=False, emission_weight=1.0,
-                 emission_model='dirichlet', emission_c=1.0,
-                 emission_base='empirical'):
+                 group_alpha_0=1.0, emissions_alpha_0=1.0, constraint=None):
         if constraint is None or isinstance(constraint, _NoConstraint):
             self.mode = 'none'
         elif isinstance(constraint, _NetworkConstraint):
@@ -84,21 +81,6 @@ class IncrementalHOGScorer(object):
         self.ae = float(emissions_alpha_0)    # emission prior
         self.nodes = list(nodes)
         self.g = dict(node_to_group)          # node -> group (mutated in place)
-
-        # optional nonparametric prior over the partition (see _log_pz): it makes
-        # the objective select the number of groups instead of running to the max.
-        self.partition_prior = partition_prior
-        # emission_weight beta tempers the emission term's influence on the
-        # objective: score uses beta * L_emit. The emission contributes per token
-        # (~T) while the partition lives at the per-node scale (~N), so emission
-        # over-counts node identity and drives over-splitting; beta < 1 (e.g. ~N/T,
-        # a coarsened / power-likelihood; Miller & Dunson 2019) rebalances it.
-        self.emission_weight = float(emission_weight)
-        self.N = len(self.nodes)
-        self._logN = _np.log(self.N)
-        self._lgN = float(_loggamma(self.N))
-        self._lgN1 = float(_loggamma(self.N + 1))
-        self._lgfact_cache = {0: 0.0, 1: 0.0}   # n -> loggamma(n+1) = log(n!)
 
         # table/order keys
         self._all_keys = [(0, i) for i in range(self.K)] + \
@@ -114,33 +96,6 @@ class IncrementalHOGScorer(object):
         c0 = ems._stationary_transitions[0][tuple()]
         self.x_node = {n: c0.get(n, 0) for n in self.nodes}
         self.c_node = {n: _loggamma(self.ae + self.x_node[n]) for n in self.nodes}
-
-        # hierarchical / shared-base emission: groups draw emissions from a global
-        # base measure phi over ALL nodes with concentration c, so a singleton is
-        # charged for node identity (not a free perfect predictor). Partition-
-        # dependent part is const - sum_g loggamma(c + X_g) + B*loggamma(c).
-        #
-        # WARNING -- not the paper's model, and not a proper marginal likelihood.
-        # With open support, sum_{v in g} pi_{v|g} < 1, so the per-step probability
-        # sum_v pi_{v|gamma(v)} pi_{gamma(v)|hist} < 1: the path "likelihood" is
-        # sub-normalized (deficient). It equals p(paths AND every emission lands in
-        # its own group), not p(paths). Use only as a granularity REGULARIZER for
-        # exploratory runs; all paper experiments must use the default 'dirichlet'
-        # emission, which is the exact (verified) objective of hogdynamics.py.
-        self.emission_model = emission_model
-        if emission_model == 'hierarchical':
-            self.emission_c = float(emission_c)
-            T = sum(self.x_node.values())
-            if emission_base == 'uniform':
-                phi = {n: 1.0 / self.N for n in self.nodes}
-            else:                                   # 'empirical' base ~ node freq
-                phi = {n: self.x_node[n] / T for n in self.nodes}
-            an = {n: self.emission_c * phi[n] for n in self.nodes}
-            self._lg_c = float(_loggamma(self.emission_c))
-            self._hier_const = sum(
-                float(_loggamma(an[n] + self.x_node[n])) - float(_loggamma(an[n]))
-                for n in self.nodes)
-            self._lg_cX_cache = {}                   # X -> loggamma(c + X)
 
         # node-space transition items per table/order: (history, future, count)
         self.start_items = {i: [] for i in range(self.K)}
@@ -201,50 +156,6 @@ class IncrementalHOGScorer(object):
             v = float(_loggamma(self.ag * F + N))
             self._lg_agF_cache[key] = v
         return v
-
-    def _lg_fact(self, n):
-        v = self._lgfact_cache.get(n)
-        if v is None:
-            v = float(_loggamma(n + 1))
-            self._lgfact_cache[n] = v
-        return v
-
-    def _log_pz(self):
-        """log P(partition) under the nonparametric microcanonical-SBM prior
-        (Peixoto): P(B)=1/N, P(sizes|B)=1/C(N-1,B-1), P(labels|sizes)=prod n_r!/N!.
-        Adds a description-length penalty that grows with the number of groups B,
-        so the marginal likelihood no longer runs to the finest partition."""
-        B = self.F
-        N = self.N
-        sum_lg = 0.0
-        for n in self.group_size.values():
-            if n > 0:
-                sum_lg += self._lg_fact(n)
-        # S = -log P(z) = log N + log C(N-1,B-1) + log(N!/prod n_r!)
-        S = (self._logN
-             + (self._lgN - self._lg_fact(B - 1) - float(_loggamma(N - B + 1)))
-             + (self._lgN1 - sum_lg))
-        return -S
-
-    def _lg_cX(self, X):
-        v = self._lg_cX_cache.get(X)
-        if v is None:
-            v = float(_loggamma(self.emission_c + X))
-            self._lg_cX_cache[X] = v
-        return v
-
-    def _emission_term(self):
-        """Emission contribution to the objective (times emission_weight).
-        'dirichlet' = the standard per-group Dirichlet-multinomial (self.L_emit).
-        'hierarchical' = shared global base over all nodes (option 4c)."""
-        if self.emission_model == 'dirichlet':
-            return self.emission_weight * self.L_emit
-        s = 0.0                                     # hierarchical
-        for grp, sz in self.group_size.items():
-            if sz > 0:
-                s += self._lg_cX(self.group_X[grp])
-        L = self._hier_const - s + self.F * self._lg_c
-        return self.emission_weight * L
 
     # ---- emission per-group term -------------------------------------------
     def _eterm(self, grp):
@@ -374,13 +285,12 @@ class IncrementalHOGScorer(object):
 
     # ---- scoring -----------------------------------------------------------
     def score(self):
-        """Return (opt_order, objective) for the current grouping. The objective
-        is max_k LH(k) (marginal loglh), plus log P(partition) if partition_prior
-        is on (a B-independent shift per k, so it never changes the argmax k)."""
+        """Return (order, log-likelihood) of the current grouping, for its most
+        likely order."""
         best = -_np.inf
         best_k = 0
         prefix = 0.0
-        lem = self._emission_term()
+        lem = self.L_emit
         if self.mode == 'none':
             lgF = self._lgagF(self.F, 0)
             for k in range(self.K + 1):
@@ -400,8 +310,6 @@ class IncrementalHOGScorer(object):
                 if k < self.K:
                     sk = (0, k)
                     prefix += self.A[sk] + self.C_running[sk]
-        if self.partition_prior:
-            best += self._log_pz()
         return best_k, float(best)
 
     def per_order_loglh(self):
@@ -409,9 +317,8 @@ class IncrementalHOGScorer(object):
         max-order k for the current partition (LH(k) = sum_{i<k} L_start_i +
         L_stat_k + L_emit). score() returns (argmax_k, max_k); this exposes the
         full vector so the order can instead be chosen by the paper's Bayes-factor
-        rule (see order_by_bayes_factor). The partition prior is a k-independent
-        shift and is intentionally omitted (it cancels in any order comparison)."""
-        lem = self._emission_term()
+        rule (see order_by_bayes_factor)."""
+        lem = self.L_emit
         out = []
         prefix = 0.0
         if self.mode == 'none':
@@ -783,10 +690,6 @@ def MH_hog_detection_incremental(
         eps=150,
         group_alpha_0=1,
         emissions_alpha_0=1,
-        partition_prior=False,
-        emission_weight=1.0,
-        emission_model='dirichlet',
-        emission_c=1.0,
         progress=True,
         trace_every=None,
         trace=None,
@@ -820,9 +723,7 @@ def MH_hog_detection_incremental(
     scorer = IncrementalHOGScorer(
         paths, nodes, max_order, node_to_group_current,
         group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
-        constraint=constraint, partition_prior=partition_prior,
-        emission_weight=emission_weight, emission_model=emission_model,
-        emission_c=emission_c)
+        constraint=constraint)
 
     opt_k_current, loglh_current = scorer.score()
     loglh_best = loglh_current
@@ -879,10 +780,6 @@ def gibbs_hog_detection(
         temperature=1.0,
         group_alpha_0=1,
         emissions_alpha_0=1,
-        partition_prior=False,
-        emission_weight=1.0,
-        emission_model='dirichlet',
-        emission_c=1.0,
         progress=True,
 ):
     """Collapsed-Gibbs group detection.
@@ -915,9 +812,7 @@ def gibbs_hog_detection(
     scorer = IncrementalHOGScorer(
         paths, nodes, max_order, node_to_group_current,
         group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
-        constraint=constraint, partition_prior=partition_prior,
-        emission_weight=emission_weight, emission_model=emission_model,
-        emission_c=emission_c)
+        constraint=constraint)
 
     # temperature schedule per sweep (geometric if a (start, end) pair is given)
     if isinstance(temperature, (tuple, list)):
@@ -1021,34 +916,6 @@ def _restricted_split(scorer, r, rp, inner_sweeps, inner_T, rng):
     return logs, k, L
 
 
-def _split_global_refine(scorer, r, rp, inner_sweeps, inner_T, rng, max_n_groups):
-    """Split-then-global-refine: seed a bipartition of group r into (r, rp) to
-    give the new label a critical mass, then refine those nodes over *all* groups
-    (full conditional) -- so a node freed from r can also land in a third existing
-    group, not only r or rp. Applies the moves; returns (logs, opt_k, loglh)."""
-    nodes_r = [v for v in scorer.nodes if scorer.g[v] == r]
-    logs = []
-    if len(nodes_r) < 2:
-        k, L = scorer.score()
-        return logs, k, L
-    for v in nodes_r:                       # seed: ~half to the new label
-        if rng.random() < 0.5:
-            scorer.move_and_score(v, rp)
-            logs.append(scorer._undo)
-    for _ in range(inner_sweeps):           # refine over ALL groups
-        rng.shuffle(nodes_r)
-        for v in nodes_r:
-            loglh, _ = scorer.conditional_scores(v, max_n_groups)
-            w = _np.exp((loglh - loglh.max()) / inner_T)
-            w /= w.sum()
-            b = int(rng.choice(max_n_groups, p=w))
-            if b != scorer.g[v]:
-                scorer.move_and_score(v, b)
-                logs.append(scorer._undo)
-    k, L = scorer.score()
-    return logs, k, L
-
-
 def _merge_into(scorer, s, r):
     """Move every node of group s into group r. Returns (logs, opt_k, loglh)."""
     logs = []
@@ -1070,14 +937,9 @@ def merge_split_hog_detection(
         inner_temperature=1.0,
         gibbs_temperature=0.2,
         merge_sample=4,
-        split_global=False,
         gibbs_occupied_only=False,
         group_alpha_0=1,
         emissions_alpha_0=1,
-        partition_prior=False,
-        emission_weight=1.0,
-        emission_model='dirichlet',
-        emission_c=1.0,
         progress=True,
 ):
     """Group detection with merge-split moves for better optima.
@@ -1111,9 +973,7 @@ def merge_split_hog_detection(
     scorer = IncrementalHOGScorer(
         paths, nodes, max_order, node_to_group_current,
         group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0,
-        constraint=constraint, partition_prior=partition_prior,
-        emission_weight=emission_weight, emission_model=emission_model,
-        emission_c=emission_c)
+        constraint=constraint)
 
     # per-round temperature for the inner Gibbs sweeps (geometric anneal if a
     # (T_start, T_end) pair is given); the merge/split acceptance stays greedy
@@ -1186,13 +1046,8 @@ def merge_split_hog_detection(
             rp = _free_group_label(scorer, max_n_groups)
             if rp is None:
                 break
-            if split_global:
-                logs, k, L = _split_global_refine(
-                    scorer, r, rp, split_inner_sweeps, inner_temperature, rng,
-                    max_n_groups)
-            else:
-                logs, k, L = _restricted_split(
-                    scorer, r, rp, split_inner_sweeps, inner_temperature, rng)
+            logs, k, L = _restricted_split(
+                scorer, r, rp, split_inner_sweeps, inner_temperature, rng)
             if L > loglh_current + 1e-9:
                 opt_k_current, loglh_current = k, L
             else:
