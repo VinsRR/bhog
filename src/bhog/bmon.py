@@ -1,15 +1,11 @@
 import numpy as _np
-from collections import defaultdict as _defaultdict 
-from collections import Counter as _Counter 
-from copy import deepcopy as _deepcopy
 from scipy.special import loggamma as _log_gamma
-from scipy.special import gammainc as _gammainc
 import scipy.sparse as _sparse
 from sklearn.preprocessing import normalize
 
 from .transition_counts import Transitions as _Transitions
 from .transition_counts import TransitionsEMS as _TransitionsEMS
-from .constraint import Constraint as _Constraint
+from .constraint import NoConstraint as _NoConstraint
 from .paths import Paths
 
 from tqdm import tqdm
@@ -54,21 +50,24 @@ class MultiOrderNetwork(object):
 		self.hon_node_to_id[order] = hon_node_to_id
 	
 	def generate_path(self,length):
+		"""
+			returns a random path of `length` nodes. It is shorter if it reaches a
+			node that nothing can follow.
+		"""
 		path = []
 		for i in range(length):
 			order = min(self.max_order, i)
-			hist = tuple(path[-order:])
-			path.append( 
-				_np.random.choice( 
-					self.nodes, 
-					p = _np.asarray(self.Tmats[order][self.hon_node_to_id[order][hist]].todense()).flatten()
-				)
-			)
+			hist = tuple(path[i-order:])
+			p = _np.asarray(self.Tmats[order][self.hon_node_to_id[order][hist]].todense()).flatten()
+			if not p.any():
+				break
+			# draw a position, not a node: numpy would turn the nodes into its own types
+			path.append(self.nodes[_np.random.choice(self.n_nodes, p = p)])
 		return tuple(path)
 
-	def generate_paths(self,n_paths, path_length):
+	def generate_paths(self,n_paths, path_length, progress = False):
 		paths = Paths()
-		for _ in tqdm(range(n_paths)):
+		for _ in tqdm(range(n_paths), disable = not progress):
 			paths.add_path(self.generate_path(path_length))
 		return paths
 	
@@ -158,18 +157,6 @@ class BayesMultiOrderNetwork(object):
 		k_transitions = [transitions.transitions_of_order(order) for order in transitions.iter_orders()]
 		log_L = map(self._loglh_k_transitions, k_transitions)
 		return float(sum(log_L))
-
-	def _std_of_likelihood_transitions(self, transitions):
-		""" returns the standard deviation of the likelihood of transitions"""
-		double_transitions = _deepcopy(transitions).rescale_counters(2)
-		E_sq_p = _np.exp(self._loglh_transitions(double_transitions))
-		sq_E_p = _np.exp(self._loglh_transitions(transitions))**2
-		return _np.sqrt( E_sq_p - sq_E_p)
-
-	def _std_of_likelihood_single_transition(self, hist, future):
-		E_sq_p = _np.exp(self._loglh_per_hist(hist,{future:2}))
-		sq_E_p = _np.exp(self._loglh_per_hist(hist,{future:1}))**2
-		return _np.sqrt( E_sq_p - sq_E_p)
 
 	def _loglh_k_transitions(self, k_transitions):
 		"""
@@ -281,7 +268,7 @@ class BayesMultiOrderNetwork(object):
 		hon_node_to_index = {}
 		index_hon = 0
 
-		node_to_index = {n:i for i,n in enumerate(self._constraint._nodes)}
+		node_to_index = {n:i for i,n in enumerate(_canonical_nodes(self._constraint._nodes))}
 		
 		target = []
 		source = []
@@ -322,7 +309,7 @@ class BayesMultiOrderNetwork(object):
 		index_hon = 0
 
 		
-		node_to_index = {n:i for i,n in enumerate(self._constraint._nodes)}
+		node_to_index = {n:i for i,n in enumerate(_canonical_nodes(self._constraint._nodes))}
 		
 
 		target = []
@@ -365,16 +352,13 @@ class BayesMultiOrderNetwork(object):
 
 	def transition_matrix_BaCon(self, order):
 		"""
-			A random sample of a transition matrix from the posterior.
+			The expected transition matrix under the posterior.
 		"""
 		
 		assert order<=self.K, "Order has to be at most max_order. order = "+str(order)
 		assert order>=0, "Order has to be nonnegative. order = "+str(order)		
 		A, hon_node_to_index, node_to_index = self.adjacency_matrix_BaCon(order)
 		return normalize(A, norm="l1", axis=1), hon_node_to_index, node_to_index
-
-	def laplacian_matrix(self,):
-		assert False, "Not yet implemented."
 
 	def generate_MON_BaCon(self,):
 		mon = MultiOrderNetwork(self.K, nodes=_canonical_nodes(self._constraint._nodes))
@@ -399,71 +383,31 @@ class BayesMultiOrderNetwork(object):
 				node_to_id=node_to_id )
 		return mon
 
-	def generate_random_path_of_length(self, l):
+	def generate_random_path_of_length(self, length):
+		"""
+			a random path of `length` nodes from a model drawn from the posterior.
+			It is shorter if it reaches a node that nothing can follow.
+		"""
 		path = tuple()
 		
 		@_lru_cache(maxsize = None)
 		def futures_and_probabilities(hist):
 			futures = tuple(self._constraint.future_of(hist))
+			if not futures:
+				return ((), ())
 			alphas = tuple(self._get_alpha(hist, future) for future in futures)
 			probabilities = tuple(_np.random.dirichlet(alphas))
 			return (futures, probabilities)
 
-		for i in range(l):
-			hist = path[-self.K:]
+		for i in range(length):
+			hist = path[max(i-self.K, 0):]
 			futures, probs = futures_and_probabilities(hist)
-			# print(futures)
-			# print(probs)
-			# print(hist)
-			next_node = _np.random.choice(futures, p =  probs)
+			if not futures:
+				break
+			next_node = futures[_np.random.choice(len(futures), p =  probs)]
 			path = path + (next_node,)
 		futures_and_probabilities.cache_clear()
 		return path
-
-	def _differential_entropy_of_hist(self,history):
-		"""
-			history: touple
-			
-			returns: differential entropy of the parameters p,
-					 that we use to model p(future_i|hist)
-
-			Note: this entropy can be negative. And is weird, generally.
-
-			Formula for entropy is:
-				H[P] = log B(a) + (a - n) digamma(a) - SUM_{j = 1...n} (a_j - 1)*digamma(aj)
-
-			Where B(a) is multivariate Beta function
-
-						Product{j=1..n} Gamma(a_j)
-				B(a) = ----------------------------
-						Gamma( Sum_{j=1..n} a_j )
-			
-			Btw, this is a fraction, xD.
-
-			I compute the log of this function, which means the product 
-			becomes a sum.
-			
-				log B(a) =  sum( loggamma(a_j)) - loggamma(sum(a_j)) 
-			
-		"""
-		futures = self._constraint.future_of(history)
-		n = len(futures)
-
-		log_B_a = 0
-		sum_a = 0
-		sum_ai_digamma_ai = 0
-		for future in futures:
-			a_i = self._get_alpha(history, future)
-			
-			sum_a += a_i
-			log_B_a += _log_gamma(a_i)
-			
-			sum_ai_digamma_ai += (a_i - 1)*_digamma(a_i)
-		
-		log_B_a -= _log_gamma(sum_a)
-
-		H = log_B_a + (sum_a - n)*_digamma(sum_a) - sum_ai_digamma_ai
-		return H
 
 def opt_order_bayes_factors(paths, max_order, eps = 150, constraint = None, alpha_0 = 1):
 	"""
@@ -478,9 +422,6 @@ def opt_order_bayes_factors(paths, max_order, eps = 150, constraint = None, alph
 	"""
 
 	if constraint is None:
-		# default advertised by the signature but previously unhandled:
-		# BayesMultiOrderNetwork requires a Constraint for future_of().
-		from .constraint import NoConstraint as _NoConstraint
 		constraint = _NoConstraint(paths._nodes)
 	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
 	transitionsEMS.add_paths(paths)

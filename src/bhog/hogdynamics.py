@@ -6,22 +6,15 @@ from collections import Counter as _Counter
 from collections import defaultdict as _defaultdict
 from copy import deepcopy as _deepcopy
 from scipy.special import loggamma as _log_gamma
-from scipy.sparse import csr_matrix 
 import numpy as _np
 
-
-
 from tqdm import tqdm
-from  itertools import product
 
-from functools import lru_cache as _lru_cache
 from .paths import canonical_nodes as _canonical_nodes
 
 
-
-
 class EmissionModel(object):
-	"""Frozen Emmision Model"""
+	"""Emission model with fixed probabilities"""
 	def __init__(self, node_to_group):
 		self.node_to_group = node_to_group
 		self.nodes = list(node_to_group.keys())
@@ -39,7 +32,8 @@ class EmissionModel(object):
 	def emit(self,group):
 		nodes = list(self.group_to_node_to_probabilities[group].keys())
 		p = [self.group_to_node_to_probabilities[group][n] for n in nodes]
-		return _np.random.choice(nodes, p =p)
+		# draw a position, not a node: numpy would turn the nodes into its own types
+		return nodes[_np.random.choice(len(nodes), p =p)]
 
 
 class BayesianEmissionModel():
@@ -147,7 +141,7 @@ class BayesianEmissionModel():
 		nodes = self.group_to_node[group]
 		alphas = [self._get_alpha(group, node) for node in nodes]
 		ps = _np.random.dirichlet(alphas)
-		return _np.random.choice(nodes, p=ps)
+		return nodes[_np.random.choice(len(nodes), p=ps)]
 	
 	def generate_emission_model_sample(self):
 		em = EmissionModel(self.node_to_group)
@@ -177,7 +171,7 @@ class HOG():
 		self.emission_model= emission_model
 		self.multi_order_network = multi_order_network
 
-	def generate_paths(self,n_paths, path_length, progress = True):
+	def generate_paths(self,n_paths, path_length, progress = False):
 		paths = Paths()
 		for _ in tqdm(range(n_paths), disable = not progress):
 			path = tuple([
@@ -237,24 +231,37 @@ class BHOG(object):
 
 
 
+def _partitions(n_nodes, max_n_groups):
+	"""
+		All partitions of n_nodes nodes into at most max_n_groups groups, each one
+		once: the first node is in group 0, and every other node is in a group
+		that is already in use or in the next one.
+	"""
+	def extend(groups, n_groups):
+		if len(groups) == n_nodes:
+			yield groups
+			return
+		for group in range(min(n_groups + 1, max_n_groups)):
+			yield from extend(groups + (group,), max(n_groups, group + 1))
+	return extend(tuple(), 0)
+
+
 def exhaustive_hog_detection(
 	paths,
 	constraint,
 	max_order,
 	max_n_groups,
-	eps = 150,
 	group_alpha_0 =1,
-	emissions_alpha_0 = 1
+	emissions_alpha_0 = 1,
+	progress = False
 	):
 	"""
-		opt_order is the largest order that is eps times more likely 
-		than every order smaller than it. eps = 1 means the 
-		one that is the most likely is the optimal one.
-		The default value of eps = 150 denotes that a "very strong" evidence
-		is required for rejecting the smaller order in favour of a higher one 
-		(see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
-		American Statistical Association, Vol. 90, No. 430.
-		(Jun., 1995), pp. 773-795.)
+		Scores every partition of the nodes into at most `max_n_groups` groups.
+		Only feasible for very small graphs: 10 nodes have 43947 partitions into
+		at most 4 groups.
+
+		Returns the most likely order, the group of every node (a tuple, in the
+		order of `paths.nodes`) and the log-likelihood.
 	"""
 
 	nodes = _canonical_nodes(paths._nodes)
@@ -267,41 +274,28 @@ def exhaustive_hog_detection(
 
 	node_counters = _Counter({node:transitionsEMS._stationary_transitions[0][tuple()][node] for node in nodes})
 
-	p = product(range(max_n_groups),repeat = n_nodes)
-	cluster_assignment = p.__next__()
-	enumeration_bar = _np.sum(_np.minimum(_np.linspace(0, n_nodes-1, n_nodes),max_n_groups-1) * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
-	i = 0
 	loglh_best = -_np.inf
-	opt_order = 0
-	opt_grouping = tuple([max_n_groups-1]*n_nodes)
-	with tqdm(total=enumeration_bar) as pbar:
-		while i<enumeration_bar: 
-			assert i == _np.sum(cluster_assignment * max_n_groups ** _np.linspace(n_nodes-1, 0, n_nodes))
-			if len(set(cluster_assignment)) > _np.max(cluster_assignment):
-				node_to_label = dict(zip(nodes,cluster_assignment))
-				transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_label)
-				constraintClusterAssignment = constraint.relabel_nodes(node_to_label)
-				
-				for k in range(max_order+1):
-					bhog = BHOG(
-						k,
-						group_constraint=constraintClusterAssignment,
-						node_to_group=node_to_label,
-						group_alpha_0= group_alpha_0,
-						emissions_alpha_0=emissions_alpha_0
-						)
-					loglh = bhog.loglh_transitions(
-						transitionsEMSclusterassignment.get_transitions_max_order(k),
-						node_counters=node_counters
-						)
-					if loglh > loglh_best:
-						loglh_best = loglh
-						opt_order = k
-						opt_grouping = cluster_assignment
-
-			cluster_assignment = p.__next__()
-			i+=1
-			pbar.update(1)
+	for cluster_assignment in tqdm(_partitions(n_nodes, max_n_groups), disable = not progress):
+		node_to_label = dict(zip(nodes,cluster_assignment))
+		transitionsEMSclusterassignment = transitionsEMS.relabel_nodes(node_to_label)
+		constraintClusterAssignment = constraint.relabel_nodes(node_to_label)
+		
+		for k in range(max_order+1):
+			bhog = BHOG(
+				k,
+				group_constraint=constraintClusterAssignment,
+				node_to_group=node_to_label,
+				group_alpha_0= group_alpha_0,
+				emissions_alpha_0=emissions_alpha_0
+				)
+			loglh = bhog.loglh_transitions(
+				transitionsEMSclusterassignment.get_transitions_max_order(k),
+				node_counters=node_counters
+				)
+			if loglh > loglh_best:
+				loglh_best = loglh
+				opt_order = k
+				opt_grouping = cluster_assignment
 
 	return opt_order,opt_grouping, loglh_best
 
@@ -314,23 +308,23 @@ def MH_hog_detection(
 	max_n_groups,
 	start_node_to_group = None,
 	n_iter =10_000, 
-	eps = 150,
 	group_alpha_0 =1,
-	emissions_alpha_0 = 1
+	emissions_alpha_0 = 1,
+	seed = None,
+	progress = False
 	):
 	"""
-		opt_order is the largest order that is eps times more likely 
-		than every order smaller than it. eps = 1 means the 
-		one that is the most likely is the optimal one.
-		The default value of eps = 150 denotes that a "very strong" evidence
-		is required for rejecting the smaller order in favour of a higher one 
-		(see Kass & Raftery 1995 "Bayes Factors" Journal _npnpof the 
-		American Statistical Association, Vol. 90, No. 430.
-		(Jun., 1995), pp. 773-795.)
+		The reference search: Metropolis-Hastings moves of single nodes, every
+		partition scored from scratch. MH_hog_detection_incremental visits the
+		same partitions much faster.
+
+		Uses the global random state of numpy, or its own if a `seed` is given.
+		Returns the most likely order of the best partition, that partition, and
+		the log-likelihood after every step.
 	"""
 
+	rng = _np.random if seed is None else _np.random.RandomState(seed)
 	nodes = _canonical_nodes(paths._nodes)
-	n_nodes = len(nodes)
 	if constraint is None:
 		constraint = NoConstraint(nodes)
 
@@ -365,7 +359,7 @@ def MH_hog_detection(
 
 	if start_node_to_group is None:
 		node_to_group_current = {
-			node: _np.random.randint(max_n_groups)
+			node: rng.randint(max_n_groups)
 			for node in nodes
 		}
 	else:
@@ -376,13 +370,15 @@ def MH_hog_detection(
 	opt_k_best = opt_k_current
 	node_to_group_best = _deepcopy(node_to_group_current)
 	loglh_list = [loglh_current]
-	for _ in tqdm(range(n_iter)):
+	if max_n_groups < 2:
+		n_iter = 0 # there is no other group to move to
+	for _ in tqdm(range(n_iter), disable = not progress):
 		# make a possible new step:
 		node_to_group_next = _deepcopy(node_to_group_current)
-		change_node = _np.random.choice(nodes)
-		change_to_group = _np.random.randint(max_n_groups)
+		change_node = nodes[rng.randint(len(nodes))]
+		change_to_group = rng.randint(max_n_groups)
 		while change_to_group == node_to_group_next[change_node]:
-			change_to_group = _np.random.randint(max_n_groups)
+			change_to_group = rng.randint(max_n_groups)
 		node_to_group_next[change_node] = change_to_group 
 		# evalauate the new grouping
 		opt_k_next, loglh_next = opt_order_likelihood(node_to_group_next)
@@ -396,7 +392,7 @@ def MH_hog_detection(
 				node_to_group_best = _deepcopy(node_to_group_next)
 				opt_k_best = opt_k_next
 				loglh_best = loglh_next
-		elif _np.random.sample()<_np.exp(loglh_next - loglh_current):
+		elif rng.random_sample()<_np.exp(loglh_next - loglh_current):
 			node_to_group_current = _deepcopy(node_to_group_next)
 			opt_k_current = opt_k_next
 			loglh_current = loglh_next

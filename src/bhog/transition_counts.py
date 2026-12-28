@@ -59,11 +59,9 @@ class Transitions(object):
 		for e, future in enumerate(path):
 			if e<=self.K:
 				history = path[:e]
-				order = e
 			else:
 				history = path[(e-self.K):e]
 				assert len(history) == self.K, "Path {path};\nhist: {hist};\nK: {K};\ne: {e};".format(path = path, hist = history, K = self.K, e = e)
-				order = self.K
 
 			self._add_transition(history, future, number_of_instances = number_of_instances)
 			
@@ -136,9 +134,6 @@ class Transitions(object):
 	def is_order(self, order):
 		"""checks whether something is a positive integer number smaller than K+1"""
 		return isinstance(order, int) and order <= self.K and order >= 0
-
-	def rescale_counters(self,factor):
-		assert False, "Not implemented"
 
 	def relabel_nodes(self, node_to_label): 
 		"""
@@ -330,7 +325,7 @@ class TransitionsEMS(object):
 		assert isinstance(transitions, TransitionsEMS), "Input transitions have to be of type TransitionsEMS"
 		assert self.K == transitions.K, f"Input transition have to have max_order {self.K}"
 		combined = _deepcopy(self)
-		for k in transitions.orders():
+		for k in transitions._start_transitions:
 			for hist in transitions._start_transitions[k]:
 				combined._start_transitions[k][hist] += transitions._start_transitions[k][hist] 
 

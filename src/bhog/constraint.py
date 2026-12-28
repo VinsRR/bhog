@@ -1,12 +1,7 @@
-from copy import deepcopy
 from collections import defaultdict as _defaultdict
 import numpy as _np
 import scipy.sparse as _sparse
 from .paths import canonical_nodes as _canonical_nodes
-
-
-
-
 
 
 class Constraint():
@@ -20,8 +15,8 @@ class Constraint():
 			Performance mode will skip this test.
 
 		"""
-		assert len(nodes) > 0, "Nodes cannot be empty."
 		self._nodes = set(nodes)
+		assert len(self._nodes) > 0, "Nodes cannot be empty."
 		
 		assert mode in ["safe", "performance"]
 		self._mode = mode
@@ -135,7 +130,7 @@ class Constraint():
 		"""From row index to column index"""
 		assert order == 1, "Not implemented for order != 1."
 		if node_to_index is None:
-			node_to_index = {node:e for e, node in enumerate(self._nodes)}
+			node_to_index = {node:e for e, node in enumerate(_canonical_nodes(self._nodes))}
 
 		node_to = []
 		node_from = []
@@ -155,7 +150,7 @@ class Constraint():
 		return A, node_to_index
 
 	def relabel_nodes(self, node_to_label):
-		assert False, "Not implemented. Exists only for instances of 'NetworkConstraint'"
+		raise NotImplementedError("only NoConstraint and NetworkConstraint can be relabeled")
 
 
 class NoConstraint(Constraint):
@@ -174,13 +169,18 @@ class NoConstraint(Constraint):
 
 
 class NetworkConstraint(Constraint):
-	"""Network Constraint Class"""
+	"""
+		Only transitions along the edges of a directed network are possible.
+		`edges` are pairs (source, target).
+	"""
 	def __init__(self, nodes, edges, mode = "safe"):
 		Constraint.__init__(self, nodes, mode = mode)
 
-		self._edges = edges
+		# keep a copy without duplicates: `edges` may be an iterator, and what
+		# is computed from the edges must not depend on the order of a set
+		self._edges = tuple(dict.fromkeys((s, t) for s, t in edges))
 		self._successors = _defaultdict(set)
-		for s, t in edges:
+		for s, t in self._edges:
 			assert self._basic_transition((s,), t)
 			self._successors[s].add(t)
 
@@ -189,25 +189,23 @@ class NetworkConstraint(Constraint):
 		if hist == tuple():
 			return True
 		else:
-			return future in self._successors[hist[-1]]
+			return future in self._successors.get(hist[-1], ())
 
 	def future_of(self, hist):
 		assert self._valid_history(hist)
 		if hist == tuple():
 			return _canonical_nodes(self._nodes)
 		else:
-			return _canonical_nodes(self._successors[hist[-1]])
+			return _canonical_nodes(self._successors.get(hist[-1], ()))
 
 	def relabel_nodes(self, node_to_label):
-		new_edges = set()
-		for source,target in self._edges:
-			new_edges.add((node_to_label[source],node_to_label[target]))
+		new_edges = [(node_to_label[source],node_to_label[target]) for source,target in self._edges]
 		new_constraint = NetworkConstraint(nodes = set(node_to_label.values()), edges = new_edges)
 		return new_constraint
 
 	def __eq__(self,other_contraint):
 		if isinstance(other_contraint, NetworkConstraint):
-			return (self._nodes == other_contraint._nodes) and (self._edges == other_contraint._edges)
+			return (self._nodes == other_contraint._nodes) and (set(self._edges) == set(other_contraint._edges))
 		else:
 			return False
 
