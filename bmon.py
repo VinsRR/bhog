@@ -14,6 +14,7 @@ from paths import Paths
 
 from tqdm import tqdm
 from functools import lru_cache as _lru_cache
+from paths import canonical_nodes as _canonical_nodes
 
 #################################################################################################
 #########################################               #########################################
@@ -216,7 +217,7 @@ class BayesMultiOrderNetwork(object):
 					  		- sum(loggamma(a_j))
 					  		+ loggamma(sum(a_j)) 
 		"""
-		remaining_futures = self._constraint.future_of(history) # NB: causes error if contraint is None
+		remaining_futures = self._constraint.future_of(history)
 
 		for future in observed_transitions_given_history:
 			if future not in remaining_futures:
@@ -246,10 +247,17 @@ class BayesMultiOrderNetwork(object):
 
 	def _get_alpha(self, history, future):
 		assert len(history) <= self.K, "History {} too long. It can be at most {} long.".format(history, self.K)
-		n_path = self._evidence.get_transition_counter(history, future) 
+		n_path = self._evidence.get_transition_counter(history, future)
 		alpha = self._alpha_0 + n_path
 		assert alpha >= 0, "Alpha should be non-negative"
 		return alpha
+
+	def next_step_alphas(self, hist):
+		"""Dirichlet posterior concentration for the next node given `hist`,
+		restricted to graph-admissible successors future_of(hist). Normalising
+		these gives the posterior-mean (MAP) next-step distribution."""
+		return {future: self._get_alpha(hist, future)
+				for future in self._constraint.future_of(hist)}
 
 	def adjacency_matrix_observations(self, order):
 		"""
@@ -290,20 +298,6 @@ class BayesMultiOrderNetwork(object):
 		shape = (index_hon, len(self._constraint._nodes))
 		A = _sparse.csr_matrix((value, (source, target)), shape=shape)
 		return A, hon_node_to_index, node_to_index
-
-
-	def next_step_alphas(self, hist):
-		alphas_dict = {}
-		for future in self._constraint.future_of(hist):
-			alphas_dict[future] = self._get_alpha(hist, future)
-		return alphas_dict
-
-	# def next_step_probability_BaCon(self, hist):
-	# 	for future in self._constraint.future_of(hist):
-	# 		value.append(self._get_alpha(hist, future))
-
-	# next_step_probability_sample()
-
 
 	def adjacency_matrix_BaCon(self, order):
 		"""
@@ -369,9 +363,6 @@ class BayesMultiOrderNetwork(object):
 		T= _sparse.csr_matrix((ps, (new_rows,new_cols)), shape = A.shape)
 		return T, hon_node_to_index, node_to_index
 
-
-
-
 	def transition_matrix_BaCon(self, order):
 		"""
 			A random sample of a transition matrix from the posterior.
@@ -386,7 +377,7 @@ class BayesMultiOrderNetwork(object):
 		assert False, "Not yet implemented."
 
 	def generate_MON_BaCon(self,):
-		mon = MultiOrderNetwork(self.K, nodes=self._constraint._nodes)
+		mon = MultiOrderNetwork(self.K, nodes=_canonical_nodes(self._constraint._nodes))
 		for order in range(self.K+1):
 			Tmat, hon_node_to_id, node_to_id= self.transition_matrix_BaCon(order)
 			
@@ -398,7 +389,7 @@ class BayesMultiOrderNetwork(object):
 		return mon
 
 	def sample_MON(self,):
-		mon = MultiOrderNetwork(self.K, nodes=self._constraint._nodes)
+		mon = MultiOrderNetwork(self.K, nodes=_canonical_nodes(self._constraint._nodes))
 		for order in range(self.K+1):
 			Tmat, hon_node_to_id, node_to_id= self.transition_matrix_sample(order)
 			mon.import_Tmat(
@@ -486,6 +477,11 @@ def opt_order_bayes_factors(paths, max_order, eps = 150, constraint = None, alph
 		(Jun., 1995), pp. 773-795.)
 	"""
 
+	if constraint is None:
+		# default advertised by the signature but previously unhandled:
+		# BayesMultiOrderNetwork requires a Constraint for future_of().
+		from constraint import NoConstraint as _NoConstraint
+		constraint = _NoConstraint(paths._nodes)
 	transitionsEMS = _TransitionsEMS(max_order=max_order, constraint_for_safety=constraint)
 	transitionsEMS.add_paths(paths)
 	log_lh = {}

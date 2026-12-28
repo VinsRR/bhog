@@ -1,11 +1,25 @@
 from collections import defaultdict as _defaultdict
 from numpy.random import binomial as _binomial
 from numpy.random import random as _random
-import random as _random_module
 
 
+def canonical_nodes(nodes):
+	"""Deterministic list of `nodes`, independent of the interpreter hash seed.
 
-from collections import defaultdict
+	Node collections are held in sets, whose iteration order for str (and other
+	hash-randomised) keys changes between processes. Anything derived from that
+	order -- the random initial partition of a search, which node a proposal
+	touches, the column order of a transition matrix, the node a generated path
+	step maps to -- then differs run to run even for a fixed numpy seed, so
+	`seed=s` is not reproducible across processes. Sorting fixes the order;
+	nodes of mixed types (which cannot be compared) fall back to sorting by
+	their repr.
+	"""
+	try:
+		return sorted(nodes)
+	except TypeError:
+		return sorted(nodes, key=repr)
+
 
 class Paths(object):
 	"""docstring for Paths"""
@@ -60,7 +74,7 @@ class Paths(object):
 		return set(self._paths[path_length].keys())
 
 	def iter_paths(self):
-		return {path for length in self._paths for path in self._paths[length] }
+		return {path for path in self._paths[length] for length in self._paths}
 	
 	def print_stats(self):
 		print("total number of paths: {}".format(self._tot_number_of_paths))
@@ -101,26 +115,7 @@ class Paths(object):
 		self._number_paths_length[leng] -= n
 		
 
+		
 
 	def get_visited_nodes(self):
 		return self._nodes
-
-	def write_file(self, filename, separator=','):
-		with open(filename, 'w') as f:
-			for l in self._paths:
-				for p, c in self._paths[l].items():
-					line = separator.join(p)
-					line+=separator
-					line += str(c)
-					f.write(line + '\n')
-		f.close()
-
-
-	def get_paths_list(self, reshuffle = True):
-		paths = []
-		for length in self._paths:
-			for p,f in self._paths[length].items():
-				paths.extend([p]*int(f))
-		if reshuffle:
-			_random_module.shuffle(paths)
-		return paths

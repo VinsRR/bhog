@@ -2,6 +2,7 @@ from copy import deepcopy
 from collections import defaultdict as _defaultdict
 import numpy as _np
 import scipy.sparse as _sparse
+from paths import canonical_nodes as _canonical_nodes
 
 
 
@@ -38,7 +39,7 @@ class Constraint():
 		"""
 		assert self._valid_history(hist)
 		# We use the fact that it is a list in degrees of freedom.
-		return list(self._nodes)
+		return _canonical_nodes(self._nodes)
 		
 	def degrees_of_freedom(self, order):
 		"""
@@ -193,9 +194,9 @@ class NetworkConstraint(Constraint):
 	def future_of(self, hist):
 		assert self._valid_history(hist)
 		if hist == tuple():
-			return list(self._nodes)
+			return _canonical_nodes(self._nodes)
 		else:
-			return list(self._successors[hist[-1]])
+			return _canonical_nodes(self._successors[hist[-1]])
 
 	def relabel_nodes(self, node_to_label):
 		new_edges = set()
