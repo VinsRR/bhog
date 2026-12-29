@@ -76,3 +76,20 @@ def test_train_test_split():
     np.random.seed(0)
     again, _ = paths.train_test_split(0.8)
     assert as_dict(again) == as_dict(train)
+
+
+def test_split_of_fractional_counts():
+    paths = Paths()
+    paths.add_path("ab", 2.5)
+    splits = [paths.train_test_split(0.8) for _ in range(2000)]
+    assert all(train.total_number() + test.total_number() == 2.5 for train, test in splits)
+    assert np.mean([train.total_number() for train, _ in splits]) == pytest.approx(2, abs=0.05)
+
+
+def test_statistics_of_paths(capsys):
+    Paths([(1, 2), (1, 2), (2, 1), (1, 2, 3, 4)]).print_stats()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "total number of paths: 4"
+    assert [line.split()[0] for line in lines[3:]] == ["1", "3"]
+    Paths().print_stats()
+    assert "total number of paths: 0" in capsys.readouterr().out

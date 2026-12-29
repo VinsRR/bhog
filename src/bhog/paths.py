@@ -123,11 +123,10 @@ class Paths(object):
 		print("total number of paths: {}".format(self._tot_number_of_paths))
 		print("length | total #,  # uniques | min #, max # |")
 		print("=============================================")
-		for length in range(max(self._paths) + 1):
-			if length in self._paths:
-				counts = self._paths[length].values()
-				print("{:6d} | {:7.2f},  {:9.2f} | {:5.2f}, {:5.2f} |".format(
-					length, sum(counts), len(counts), min(counts), max(counts)))
+		for length in self.lengths():
+			counts = self._paths[length].values()
+			print("{:6d} | {:7.2f},  {:9.2f} | {:5.2f}, {:5.2f} |".format(
+				length, sum(counts), len(counts), min(counts), max(counts)))
 
 	def train_test_split(self, train_percentage=0.8):
 		"""
@@ -141,7 +140,9 @@ class Paths(object):
 		for length in self.lengths():
 			for path in self.paths_of_length(length):
 				n = self.path_counter(path)
-				i = _binomial(n, train_percentage)
+				i = _binomial(int(n), train_percentage)
+				if n % 1 and _binomial(1, train_percentage):
+					i += n % 1 # the fraction of a count like 2.5 stays in one piece
 				if i>0:
 					train.add_path(path, i)
 				if n-i>0:

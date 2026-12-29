@@ -107,13 +107,15 @@ class Transitions(object):
 			histories = histories + list(self._transitions[k].keys())
 		return histories
 
+	# Asking for a history that does not occur must not add it.
+
 	def get_history_counter(self, hist):
 		"""
 			returns the number of counts of history
 		"""
 		order =	len(hist)
 		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self.K)
-		return sum(self._transitions[order][hist].values())
+		return sum(self._transitions[order].get(hist, {}).values())
 	
 	def get_transition_counter(self, hist, future):
 		"""
@@ -121,13 +123,13 @@ class Transitions(object):
 		"""
 		order =	len(hist) 
 		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self.K)
-		return self._transitions[order][hist][future]
+		return self._transitions[order].get(hist, {}).get(future, 0)
 
 	def get_transitions_given_hist(self,hist):
 		"""returns a Counter[future] = count with futures as keys and counts as values"""
 		order =	len(hist)
 		assert self.is_order(order), "Not an allowed order: {}, max_order = {}".format(order, self.K)
-		return self._transitions[len(hist)][hist] 
+		return self._transitions[order].get(hist, _Counter())
 
 	def get_max_order(self):
 		"""
@@ -319,8 +321,8 @@ class TransitionsEMS(object):
 		assert K <= self.K, f"input K cannot be larger than the max_order {self.K}"
 		transitions = Transitions(K, self._constraint)
 		for k in range(K):
-			transitions._transitions[k] = self._start_transitions[k]
-		transitions._transitions[K] = self._stationary_transitions[K]
+			transitions._transitions[k] = _deepcopy(self._start_transitions[k])
+		transitions._transitions[K] = _deepcopy(self._stationary_transitions[K])
 		return transitions
 
 	def __add__(self, transitions):

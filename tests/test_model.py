@@ -1,17 +1,18 @@
 import numpy as np
+import pytest
 from scipy.special import loggamma
 import scipy.sparse as _sparse
 
 from math import isclose
 
 
-from itertools import combinations, permutations
+from itertools import combinations, permutations, product
 from collections import Counter
 
 from bhog.paths import Paths
 from bhog.constraint import Constraint, NetworkConstraint
 from bhog.bmon import BayesMultiOrderNetwork, MultiOrderNetwork, opt_order_bayes_factors
-from bhog.hogdynamics import BHOG, BayesianEmissionModel, EmissionModel
+from bhog.hogdynamics import BHOG, HOG, BayesianEmissionModel, EmissionModel
 from bhog.transition_counts import Transitions, TransitionsEMS
 
 def test_BMON():
@@ -265,7 +266,7 @@ def test_bmon_adjacency_matrices():
 
     bmon = BayesMultiOrderNetwork(max_order =2, constraint=constraint)
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(2)
-    for combi3 in combinations(nodes,3):
+    for combi3 in product(nodes,repeat=3):
         start = combi3[:2]
         end = combi3[2]
         if start[0] == start[1]:
@@ -274,7 +275,7 @@ def test_bmon_adjacency_matrices():
             assert A[hon_node_to_index[start],node_to_index[end]] == 1*(end != start[1]), f"starting HON node {start}, ending node{end}."
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(2)
-    for combi3 in combinations(nodes,3):
+    for combi3 in product(nodes,repeat=3):
         start = combi3[:2]
         end = combi3[2]
         if start[0] == start[1]:
@@ -284,16 +285,16 @@ def test_bmon_adjacency_matrices():
     
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(1)
-    for combi2 in combinations(nodes,2):
+    for combi2 in product(nodes,repeat=2):
         start = combi2[:1]
-        end = combi3[1]
+        end = combi2[1]
         assert A[hon_node_to_index[start],node_to_index[end]] == 1*(end != start[0]), f"starting HON node {start}, ending node{end}."
     
 
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(1)
-    for combi2 in combinations(nodes,2):
+    for combi2 in product(nodes,repeat=2):
         start = combi2[:1]
-        end = combi3[1]
+        end = combi2[1]
         assert A[hon_node_to_index[start],node_to_index[end]] == 0, "all should be one in order zero."
     
     
@@ -307,7 +308,7 @@ def test_bmon_adjacency_matrices():
     bmon.observe_paths(paths)
 
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(2)
-    for combi3 in combinations(nodes,3):
+    for combi3 in product(nodes,repeat=3):
         start = combi3[:2]
         end = combi3[2]
         if start[0] == start[1]:
@@ -318,7 +319,7 @@ def test_bmon_adjacency_matrices():
             assert A[hon_node_to_index[start],node_to_index[end]] == 1*(end != start[1]), f"starting HON node {start}, ending node{end}."
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(2)
-    for combi3 in combinations(nodes,3):
+    for combi3 in product(nodes,repeat=3):
         start = combi3[:2]
         end = combi3[2]
         if start[0] == start[1]:
@@ -330,9 +331,9 @@ def test_bmon_adjacency_matrices():
     
     
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_BaCon(1)
-    for combi2 in combinations(nodes,2):
+    for combi2 in product(nodes,repeat=2):
         start = combi2[:1]
-        end = combi3[1]
+        end = combi2[1]
         if start == ("1",) and end =="2":
             assert A[hon_node_to_index[start],node_to_index[end]] == 2
         else:
@@ -340,9 +341,9 @@ def test_bmon_adjacency_matrices():
     
 
     A, hon_node_to_index, node_to_index = bmon.adjacency_matrix_observations(1)
-    for combi2 in combinations(nodes,2):
+    for combi2 in product(nodes,repeat=2):
         start = combi2[:1]
-        end = combi3[1]
+        end = combi2[1]
         if start == ("1",) and end =="2":
             assert A[hon_node_to_index[start],node_to_index[end]] == 1
         else:
@@ -477,6 +478,16 @@ def test_EmissionModel_from_BEM():
     res = {'0': {'a': 0.6666666666666666, 'b': 0.3333333333333333}, '7': {'c': 1.0}}
     assert compare_dicts_of_dicts(em.group_to_node_to_probabilities,res)
     
+
+def test_unknown_group():
+    bem = BayesianEmissionModel(dict(zip("abc", "007")))
+    with pytest.raises(KeyError):
+        bem.emit_node_from_group("5")
+    assert np.isfinite(bem.loglh_emissions(Counter("aab")))
+
+def test_HOG_needs_a_multi_order_network():
+    with pytest.raises(AssertionError, match="^multi_order_network should be"):
+        HOG(EmissionModel({"a": 0}), None)
 
 def test_opt_order_bayes_factors():
     np.random.seed(1)

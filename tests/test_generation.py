@@ -15,6 +15,7 @@ from bhog import (
     NetworkConstraint,
     NoConstraint,
     Paths,
+    Transitions,
     TransitionsEMS,
     exhaustive_hog_detection,
     fit_bhog,
@@ -74,6 +75,23 @@ def test_adding_transition_counts():
     total = one + two
     assert total._start_transitions == both._start_transitions
     assert total._stationary_transitions == both._stationary_transitions
+
+
+def test_asking_for_a_count_does_not_add_a_history():
+    counts = Transitions(2)
+    counts.add_path((1, 2, 3))
+    assert counts.get_transition_counter((3, 3), 1) == counts.get_history_counter((3,)) == 0
+    assert counts.get_transitions_given_hist((2, 1)) == Counter()
+    assert counts.get_histories() == [(), (1,), (1, 2)]
+
+
+def test_changing_exported_counts_leaves_the_original_alone():
+    counts, same = TransitionsEMS(2), TransitionsEMS(2)
+    counts.add_path((1, 2, 3))
+    same.add_path((1, 2, 3))
+    counts.export_transitions(1).add_path((1, 2))
+    assert counts._start_transitions == same._start_transitions
+    assert counts._stationary_transitions == same._stationary_transitions
 
 
 def test_enumeration_visits_every_partition_once():

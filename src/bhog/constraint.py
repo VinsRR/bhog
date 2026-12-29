@@ -52,7 +52,7 @@ class Constraint():
 		assert isinstance(order, int) and order >= 0, "Order has to be non-negative integer."	
 		if type(self) is Constraint:
 			N = len(self._nodes)
-			return N**order * (N-1)
+			return N**(order+1) - 1 # the sum of N**k * (N-1) over the orders k = 0, ..., `order`
 		else:
 			return self._degrees_of_freedom_given_hist(tuple(), order)
 
@@ -208,7 +208,7 @@ class NetworkConstraint(Constraint):
 
 	def relabel_nodes(self, node_to_label):
 		new_edges = [(node_to_label[source],node_to_label[target]) for source,target in self._edges]
-		new_constraint = NetworkConstraint(nodes = set(node_to_label.values()), edges = new_edges)
+		new_constraint = NetworkConstraint(nodes = set(node_to_label.values()), edges = new_edges, mode = self._mode)
 		return new_constraint
 
 	def __eq__(self,other_contraint):

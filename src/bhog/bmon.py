@@ -127,7 +127,7 @@ class BayesMultiOrderNetwork(object):
 
 	def loglh_paths(self, paths):
 		"""
-			returns the expected loglikelihood of paths
+			returns the log of the expected likelihood of paths
 		"""
 		if self.safe_mode:
 			transitions = _Transitions(max_order = self.K,constraint_for_safety= self._constraint)
@@ -141,7 +141,7 @@ class BayesMultiOrderNetwork(object):
 
 	def loglh_path(self, path):
 		"""
-			returns the expected loglikelihood of a path
+			returns the log of the expected likelihood of a path
 		"""
 		if self.safe_mode:
 			transitions = _Transitions(max_order = self.K,constraint_for_safety= self._constraint)
@@ -154,7 +154,7 @@ class BayesMultiOrderNetwork(object):
 		return _np.exp(self.loglh_path(path))
 
 	def _loglh_transitions(self, transitions):
-		""" returns the expected loglikelihood of transitions"""
+		""" returns the log of the expected likelihood of transitions"""
 		k_transitions = [transitions.transitions_of_order(order) for order in transitions.iter_orders()]
 		log_L = map(self._loglh_k_transitions, k_transitions)
 		return float(sum(log_L))
@@ -198,7 +198,7 @@ class BayesMultiOrderNetwork(object):
 			I compute the log of this function, which means the product 
 			becomes a sum.
 			
-				E[logL]	= 	+ sum(loggamma(a_j+x_j)) 
+				log E[L] = 	+ sum(loggamma(a_j+x_j)) 
 							- loggamma(sum(a_j+x_j)) 
 					  		- sum(loggamma(a_j))
 					  		+ loggamma(sum(a_j)) 
@@ -241,7 +241,7 @@ class BayesMultiOrderNetwork(object):
 	def next_step_alphas(self, hist):
 		"""Dirichlet posterior concentration for the next node given `hist`,
 		restricted to graph-admissible successors future_of(hist). Normalising
-		these gives the posterior-mean (MAP) next-step distribution."""
+		these gives the posterior-mean next-step distribution."""
 		return {future: self._get_alpha(hist, future)
 				for future in self._constraint.future_of(hist)}
 

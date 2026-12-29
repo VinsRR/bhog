@@ -2,7 +2,14 @@
 
 import pytest
 
-from bhog import IncrementalHOGScorer, NetworkConstraint, NoConstraint, Paths, fit_bhog
+from bhog import (
+    Constraint,
+    IncrementalHOGScorer,
+    NetworkConstraint,
+    NoConstraint,
+    Paths,
+    fit_bhog,
+)
 
 EDGES = [("a", "b"), ("b", "c"), ("c", "a"), ("a", "c")]
 
@@ -38,6 +45,21 @@ def test_adjacency_matrix():
 def test_network_between_groups():
     network = NetworkConstraint("abc", EDGES).relabel_nodes({"a": 0, "b": 1, "c": 1})
     assert network == NetworkConstraint([0, 1], [(0, 1), (1, 1), (1, 0)])
+
+
+def test_relabeled_constraint_keeps_its_mode():
+    for mode in ("safe", "performance"):
+        for constraint in (NoConstraint("abc", mode), NetworkConstraint("abc", EDGES, mode)):
+            assert constraint.relabel_nodes({"a": 0, "b": 1, "c": 1})._mode == mode
+
+
+def test_degrees_of_freedom():
+    # every possible history has one free parameter less than it has possible futures
+    for constraint in (Constraint("abcd"), NoConstraint("abcd"), NetworkConstraint("abcd", EDGES)):
+        for order in range(4):
+            futures = [len(constraint.future_of(history))
+                       for history in constraint.all_paths_of_length(order, up_to=True)]
+            assert constraint.degrees_of_freedom(order) == sum(n - 1 for n in futures if n > 0)
 
 
 def test_network_that_does_not_fit_the_paths():

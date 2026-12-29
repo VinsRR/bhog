@@ -83,10 +83,14 @@ def test_search_with_a_single_group():
         assert set(groups.values()) == {0} and len(trace) == 1
 
 
-def test_starting_partition_has_to_fit():
+@pytest.mark.parametrize("search", [MH_hog_detection, MH_hog_detection_incremental])
+def test_starting_partition_has_to_fit(search):
     paths = hidden_order_paths(n_paths=5)
     start = {node: 0 for node in paths.nodes}
     with pytest.raises(ValueError, match=r"from 0 to 2, not \[3\]"):
-        MH_hog_detection_incremental(paths, None, 1, 3, start_node_to_group={**start, "x0": 3})
+        search(paths, None, 1, 3, start_node_to_group={**start, "x0": 3})
     with pytest.raises(KeyError):
-        MH_hog_detection_incremental(paths, None, 1, 3, start_node_to_group={"x0": 0})
+        search(paths, None, 1, 3, start_node_to_group={"x0": 0})
+    # nodes that no path visits are left out
+    _, groups, _ = search(paths, None, 1, 3, start_node_to_group={**start, "new": 1}, n_iter=0)
+    assert groups == start

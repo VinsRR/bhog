@@ -11,7 +11,6 @@ from .transition_counts import Transitions, TransitionsEMS as _TransitionsEMS
 from .paths import Paths
 from .constraint import NoConstraint
 from collections import Counter as _Counter
-from collections import defaultdict as _defaultdict
 from copy import deepcopy as _deepcopy
 from scipy.special import loggamma as _log_gamma
 import numpy as _np
@@ -47,9 +46,9 @@ class EmissionModel(object):
 class BayesianEmissionModel():
 	def __init__(self, node_to_group, alpha_0 = 1):
 		self.node_to_group = node_to_group 
-		self.group_to_node = _defaultdict(list)
+		self.group_to_node = {}
 		for node, group in node_to_group.items():
-			self.group_to_node[group].append(node)
+			self.group_to_node.setdefault(group, []).append(node)
 		self._nodes_list = list(node_to_group)
 		self._alpha_0 = alpha_0
 		self._evidence = _Counter({node:0 for node in self._nodes_list})
@@ -101,7 +100,7 @@ class BayesianEmissionModel():
 			I compute the log of this function, which means the product 
 			becomes a sum.
 			
-				E[logL]	= 	+ sum(loggamma(a_j+x_j)) 
+				log E[L] = 	+ sum(loggamma(a_j+x_j)) 
 							- loggamma(sum(a_j+x_j)) 
 					  		- sum(loggamma(a_j))
 					  		+ loggamma(sum(a_j)) 
@@ -173,7 +172,7 @@ class HOG():
 	"""
 	def __init__(self, emission_model, multi_order_network):
 		assert isinstance(emission_model, EmissionModel), "emission_model should be an instance of EmissionModel"
-		assert isinstance(multi_order_network, MultiOrderNetwork), "emission_model should be an instance of MultiOrderNetwork"
+		assert isinstance(multi_order_network, MultiOrderNetwork), "multi_order_network should be an instance of MultiOrderNetwork"
 		self.emission_model= emission_model
 		self.multi_order_network = multi_order_network
 
@@ -307,6 +306,20 @@ def exhaustive_hog_detection(
 
 
 
+def _starting_partition(nodes, max_n_groups, start_node_to_group, rng):
+	"""
+		A random partition, or the given one if its groups are allowed.
+	"""
+	if start_node_to_group is None:
+		return {node: rng.randint(max_n_groups) for node in nodes}
+	start = {node: start_node_to_group[node] for node in nodes}
+	wrong = set(start.values()) - set(range(max_n_groups))
+	if wrong:
+		raise ValueError(f"the groups of the starting partition must be numbers from 0 to "
+						 f"{max_n_groups - 1}, not {_canonical_nodes(wrong)}")
+	return {node: int(group) for node, group in start.items()}
+
+
 def MH_hog_detection(
 	paths,
 	constraint,
@@ -363,13 +376,7 @@ def MH_hog_detection(
 				opt_order = k
 		return opt_order, loglh_best
 
-	if start_node_to_group is None:
-		node_to_group_current = {
-			node: rng.randint(max_n_groups)
-			for node in nodes
-		}
-	else:
-		node_to_group_current = start_node_to_group
+	node_to_group_current = _starting_partition(nodes, max_n_groups, start_node_to_group, rng)
 	opt_k_current, loglh_current = opt_order_likelihood(node_to_group_current)
 
 	loglh_best = loglh_current

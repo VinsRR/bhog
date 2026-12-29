@@ -15,6 +15,7 @@ from tqdm import tqdm
 
 from .constraint import NetworkConstraint as _NetworkConstraint
 from .constraint import NoConstraint as _NoConstraint
+from .hogdynamics import _starting_partition
 from .paths import canonical_nodes as _canonical_nodes
 from .transition_counts import TransitionsEMS as _TransitionsEMS
 
@@ -267,15 +268,7 @@ def _start_search(paths, constraint, max_order, max_n_groups, start_node_to_grou
 	"""The scorer with the starting partition, and the random numbers of a search."""
 	rng = _np.random if seed is None else _np.random.RandomState(seed)
 	nodes = _canonical_nodes(paths._nodes)
-	if start_node_to_group is None:
-		start = {node: rng.randint(max_n_groups) for node in nodes}
-	else:
-		start = {node: start_node_to_group[node] for node in nodes}
-		wrong = set(start.values()) - set(range(max_n_groups))
-		if wrong:
-			raise ValueError(f"the groups of the starting partition must be numbers from 0 to "
-							 f"{max_n_groups - 1}, not {_canonical_nodes(wrong)}")
-		start = {node: int(group) for node, group in start.items()}
+	start = _starting_partition(nodes, max_n_groups, start_node_to_group, rng)
 	scorer = IncrementalHOGScorer(paths, nodes, max_order, start, group_alpha_0 = group_alpha_0,
 								  emissions_alpha_0 = emissions_alpha_0, constraint = constraint)
 	return scorer, rng
