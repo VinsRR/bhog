@@ -13,7 +13,6 @@ from bhog import (
     MH_hog_detection,
     MH_hog_detection_incremental,
     fit_bhog,
-    gibbs_hog_detection,
     merge_split_hog_detection,
 )
 
@@ -25,7 +24,7 @@ from bhog import *
 paths = hidden_order_paths(n_paths=30)
 hog, groups, order, info = fit_bhog(paths, 2, 5, seeds=1, n_rounds=4, return_info=True)
 print(groups, order, info["per_order_loglh"], next_step_distribution(hog, ("x0", "y1")))
-print(gibbs_hog_detection(paths, None, 2, 4, n_sweeps=2, seed=3)[1:])
+print(MH_hog_detection_incremental(paths, None, 2, 4, n_iter=100, seed=3))
 
 numbered, edges = walks_on_graph(n_paths=20)
 walks = Paths([tuple(f"n{node}" for node in path) for path in numbered.iter_paths()])
@@ -54,7 +53,6 @@ def test_result_does_not_depend_on_the_process():
 @pytest.mark.parametrize("search, settings", [
     (MH_hog_detection, {"n_iter": 20}),
     (MH_hog_detection_incremental, {"n_iter": 20}),
-    (gibbs_hog_detection, {"n_sweeps": 2}),
     (merge_split_hog_detection, {"n_rounds": 2}),
 ])
 def test_seed_of_a_search(search, settings):

@@ -62,13 +62,15 @@ def test_every_move_and_undo(case, max_order, alphas, many_groups):
             assert_same_scores(scorer, reference)
 
 
-def test_same_chain_as_the_reference_search(case):
+# with many groups, some moves only give another number to a group: rounding must not matter
+@pytest.mark.parametrize("max_n_groups", [5, 14])
+def test_same_chain_as_the_reference_search(case, max_n_groups):
     paths, constraint = case
-    settings = dict(constraint=constraint, max_order=2, max_n_groups=5, n_iter=300)
+    settings = dict(constraint=constraint, max_order=2, max_n_groups=max_n_groups, n_iter=300)
     np.random.seed(7)
     order_ref, groups_ref, trace_ref = MH_hog_detection(paths, **settings)
     np.random.seed(7)
-    order, groups, trace = MH_hog_detection_incremental(paths, **settings, progress=False)
+    order, groups, trace = MH_hog_detection_incremental(paths, **settings)
     np.testing.assert_allclose(trace, trace_ref, rtol=0, atol=TOLERANCE)
     assert groups == groups_ref
     assert order == order_ref
@@ -88,15 +90,3 @@ def test_starting_partition_has_to_fit():
         MH_hog_detection_incremental(paths, None, 1, 3, start_node_to_group={**start, "x0": 3})
     with pytest.raises(KeyError):
         MH_hog_detection_incremental(paths, None, 1, 3, start_node_to_group={"x0": 0})
-
-
-def test_snapshots_of_the_chain():
-    paths = hidden_order_paths(n_paths=20)
-    *_, loglh, snapshots = MH_hog_detection_incremental(
-        paths, None, 2, 3, n_iter=40, trace_every=10, progress=False
-    )
-    assert [s["iter"] for s in snapshots] == [0, 10, 20, 30, 40]
-    assert [s["loglh"] for s in snapshots] == loglh[::10]
-    nodes = canonical_nodes(paths._nodes)
-    last = IncrementalHOGScorer(paths, nodes, 2, snapshots[-1]["partition"])
-    assert last.score()[1] == pytest.approx(loglh[-1], abs=TOLERANCE)

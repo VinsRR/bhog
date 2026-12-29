@@ -45,9 +45,9 @@ def fit_bhog(paths, max_order, max_n_groups, constraint=None,
                        the highest order that beats all lower ones.
     `force_order`      use this order for the model, whatever the evidence.
     `node_to_group`    use this partition instead of searching for one.
-    `return_info`      also return a dictionary that describes the fit: the
-                       log-likelihood of every order, the result of every search,
-                       and the settings.
+    `return_info`      also return a dictionary with the log-likelihood of every
+                       order (`per_order_loglh`) and the highest one that each
+                       search has found (`per_seed_loglh`).
 
     Returns `(hog, node_to_group, order)`, and the dictionary if asked for. `hog`
     is the fitted model; it can generate paths, and `next_step_distribution`
@@ -60,9 +60,8 @@ def fit_bhog(paths, max_order, max_n_groups, constraint=None,
         raise ValueError("there are no paths to fit")
     alphas = dict(group_alpha_0=group_alpha_0, emissions_alpha_0=emissions_alpha_0)
 
-    searched = node_to_group is None
-    seeds_used, per_seed = [], []
-    if searched:
+    per_seed_loglh = []
+    if node_to_group is None:
         best_loglh = -np.inf
         for seed in range(seed_base + 1, seed_base + seeds + 1):
             rng = np.random.RandomState(seed)
@@ -70,10 +69,9 @@ def fit_bhog(paths, max_order, max_n_groups, constraint=None,
             _, groups, trace = merge_split_hog_detection(
                 paths, constraint, max_order, max_n_groups, start_node_to_group=start,
                 n_rounds=n_rounds, seed=seed, **alphas)
-            seeds_used.append(seed)
-            per_seed.append(float(max(trace)))
-            if per_seed[-1] > best_loglh:
-                best_loglh, best = per_seed[-1], groups
+            per_seed_loglh.append(max(trace))
+            if per_seed_loglh[-1] > best_loglh:
+                best_loglh, best = per_seed_loglh[-1], groups
         # number the groups from 0, in the order in which the nodes meet them
         number = {}
         for node in nodes:
@@ -84,8 +82,7 @@ def fit_bhog(paths, max_order, max_n_groups, constraint=None,
 
     per_order_loglh = IncrementalHOGScorer(
         paths, nodes, max_order, node_to_group, constraint=constraint, **alphas).per_order_loglh()
-    selected = order_by_bayes_factor(per_order_loglh, eps)
-    order = selected if force_order is None else force_order
+    order = order_by_bayes_factor(per_order_loglh, eps) if force_order is None else force_order
 
     if isinstance(constraint, NetworkConstraint):
         group_constraint = constraint.relabel_nodes(node_to_group)
@@ -97,27 +94,10 @@ def fit_bhog(paths, max_order, max_n_groups, constraint=None,
     bhog.HOGDynamics.observe_transitions(transitions.relabel_nodes(node_to_group))
     bhog.node_emissions.observe_paths(paths)
     hog = bhog.generate_hog_BaCon()
-    if not return_info:
-        return hog, node_to_group, order
-
-    info = {
-        "order": order,
-        "order_bayes_factor": selected,
-        "order_most_likely": int(np.argmax(per_order_loglh)),
-        "force_order": force_order,
-        "per_order_loglh": per_order_loglh,
-        "best_loglh": max(per_order_loglh),
-        "per_seed_loglh": per_seed,
-        "n_groups": len(set(node_to_group.values())),
-        "searched": searched,
-        "seeds": seeds_used,
-        "n_rounds": n_rounds,
-        "max_order": max_order,
-        "max_n_groups": max_n_groups,
-        "eps": eps,
-        **alphas,
-    }
-    return hog, node_to_group, order, info
+    if return_info:
+        info = {"per_order_loglh": per_order_loglh, "per_seed_loglh": per_seed_loglh}
+        return hog, node_to_group, order, info
+    return hog, node_to_group, order
 
 
 def next_step_distribution(hog, history, node_to_index=None):

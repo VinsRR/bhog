@@ -117,7 +117,7 @@ a fit takes about half a minute.
 | --- | --- |
 | `fit_bhog` | find the groups and the order, and return the fitted model |
 | `next_step_distribution` | the probability of every node to come next |
-| `merge_split_hog_detection`, `gibbs_hog_detection`, `MH_hog_detection_incremental` | the searches: merging and splitting groups (used by `fit_bhog`), Gibbs sampling, Metropolis-Hastings |
+| `merge_split_hog_detection`, `MH_hog_detection_incremental` | the searches: one that merges and splits groups (used by `fit_bhog`), and one that only moves single nodes |
 | `IncrementalHOGScorer` | the likelihood of a grouping, updated quickly when a node moves |
 | `BHOG`, `HOG` | the Bayesian model, and a model with fixed probabilities that generates paths |
 | `opt_order_bayes_factors` | the order of paths between nodes, without groups |

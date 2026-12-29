@@ -13,9 +13,9 @@ finds the groups and the length of the memory by their marginal likelihood.
 
 For more control:
 
-`bhog.inference`    the partition searches (`merge_split_hog_detection`,
-                    `gibbs_hog_detection`, `MH_hog_detection_incremental`) and the
-                    fast scorer they share (`IncrementalHOGScorer`)
+`bhog.inference`    the fast searches for the groups (`merge_split_hog_detection`,
+                    `MH_hog_detection_incremental`) and the scorer they share
+                    (`IncrementalHOGScorer`)
 `bhog.hogdynamics`  the model (`BHOG`, `HOG`), and the slow searches that the fast
                     ones are tested against
 `bhog.bmon`         the multi-order network model of paths, without groups, and
@@ -41,7 +41,6 @@ from .hogdynamics import (
 from .inference import (
     IncrementalHOGScorer,
     MH_hog_detection_incremental,
-    gibbs_hog_detection,
     merge_split_hog_detection,
     order_by_bayes_factor,
 )
@@ -70,7 +69,6 @@ __all__ = [
     "canonical_nodes",
     "exhaustive_hog_detection",
     "fit_bhog",
-    "gibbs_hog_detection",
     "merge_split_hog_detection",
     "next_step_distribution",
     "opt_order_bayes_factors",

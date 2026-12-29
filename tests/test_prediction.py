@@ -54,7 +54,7 @@ def test_given_partition_and_order(paths):
     hog, groups, order, info = fit_bhog(
         paths, 3, 6, node_to_group=GROUPS, force_order=1, return_info=True)
     assert groups == GROUPS and order == 1
-    assert not info["searched"]
+    assert info["per_seed_loglh"] == []     # no search
     # without the second step of memory the planted rule is gone
     p = next_step_distribution(hog, ("x0", "y0"), INDEX)
     np.testing.assert_allclose(group_probabilities(p), 1 / 3, atol=0.1)
@@ -88,18 +88,16 @@ def test_order_needs_strong_evidence():
     paths = hidden_order_paths(n_paths=4, length=6)
     known = {node: GROUPS[node] for node in paths.nodes}
     *_, order, info = fit_bhog(paths, 3, 3, node_to_group=known, return_info=True)
-    assert order == info["order"] == info["order_bayes_factor"] == 0
-    assert info["order_most_likely"] == 3
+    assert order == 0
+    assert np.argmax(info["per_order_loglh"]) == 3
     assert info["per_order_loglh"][3] - info["per_order_loglh"][0] < np.log(150)
     assert fit_bhog(paths, 3, 3, node_to_group=known, eps=1)[2] == 3
 
 
 def test_description_of_a_fit(paths, fit):
     *_, info = fit_bhog(paths, 3, 6, return_info=True)
-    assert info["searched"] and info["seeds"] == [1, 2, 3]
-    assert info["n_groups"] == 3 and info["order"] == info["order_most_likely"] == 2
-    assert max(info["per_seed_loglh"]) == pytest.approx(info["best_loglh"])
-    assert len(info["per_order_loglh"]) == 4
+    assert len(info["per_seed_loglh"]) == 3 and len(info["per_order_loglh"]) == 4
+    assert max(info["per_seed_loglh"]) == pytest.approx(max(info["per_order_loglh"]))
 
 
 def test_a_single_group(paths):
