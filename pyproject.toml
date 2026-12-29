@@ -48,13 +48,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["build", "pytest", "ruff", "twine"]
+dev = ["build", "matplotlib>=3.7", "pytest", "ruff", "twine"]
 
 [project.urls]
 Homepage = "https://github.com/VinsRR/bhog"
 Paper = "https://arxiv.org/abs/2301.11120"
-History = "https://github.com/VinsRR/bhog/blob/main/HISTORY.md"
-Changelog = "https://github.com/VinsRR/bhog/blob/main/CHANGELOG.md"
 Issues = "https://github.com/VinsRR/bhog/issues"
 
 [tool.pytest.ini_options]

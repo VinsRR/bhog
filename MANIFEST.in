@@ -1,4 +1,6 @@
 graft tests
 graft benchmarks
-include CHANGELOG.md CITATION.cff HISTORY.md
+graft examples
+include CITATION.cff
+prune examples/.ipynb_checkpoints
 global-exclude __pycache__ *.py[cod] .DS_Store

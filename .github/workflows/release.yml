@@ -26,7 +26,7 @@ jobs:
       - name: Test
         run: |
           python -m pytest
-          ruff check src tests benchmarks
+          ruff check src tests benchmarks examples
       - name: Build
         run: |
           python -m build

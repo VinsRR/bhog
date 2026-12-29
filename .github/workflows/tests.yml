@@ -65,7 +65,9 @@ jobs:
       - name: Install the tools
         run: python -m pip install ".[dev]"
       - name: Lint
-        run: ruff check src tests benchmarks
+        run: ruff check src tests benchmarks examples
+      - name: Run the notebook
+        run: python -m pytest tests/test_notebook.py
       - name: Build the wheel and the source distribution
         run: python -m build
       - name: Check their metadata

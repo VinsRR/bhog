@@ -73,6 +73,12 @@ sum(p[place] for place in places[1])    # 0.92
 
 It can also generate new paths, with `hog.generate_paths(n_paths=100, path_length=10)`.
 
+**[The introduction notebook](https://github.com/VinsRR/bhog/blob/main/examples/introduction.ipynb)**
+tries BHOG on three kinds of paths, compares it with InfoMap and the stochastic block model, and
+finds the vowels in the words of *Pinocchio*. To run it, get the
+[`examples`](https://github.com/VinsRR/bhog/tree/main/examples) folder and install Matplotlib and
+Jupyter as well.
+
 ## Using your own data
 
 **Paths** are any collection of sequences, such as a list of lists. Nodes can be
@@ -84,8 +90,10 @@ from bhog import Paths
 
 paths = Paths()
 paths.add_path(["home", "school", "shop"], 25)     # occurs 25 times
-# paths.update_from_ngram("trips.csv", last_entry_frequency=True)
+# paths.update_from_ngram("trips.txt", last_entry_frequency=True)
 ```
+
+Such a file has one path per line, with its count at the end: `home,school,shop,25`.
 
 **`max_order`** is the longest memory to consider. The data decide how much of it is
 used: a higher order has to be 150 times more likely than every lower one. The
@@ -114,20 +122,6 @@ a fit takes about half a minute.
 | `BHOG`, `HOG` | the Bayesian model, and a model with fixed probabilities that generates paths |
 | `opt_order_bayes_factors` | the order of paths between nodes, without groups |
 
-## How the project evolved
-
-BHOG grew out of code for another question: how much memory do paths have? The git
-history shows how it developed since, and the main steps have tags.
-
-| When | What |
-| --- | --- |
-| [September 2022](https://github.com/VinsRR/bhog/tree/2022-09-markov-order-code) | the Markov-order code that BHOG starts from |
-| [October 2022](https://github.com/VinsRR/bhog/tree/2022-10-first-model) | the first group model; it scores every partition of a small graph |
-| [January 2023](https://github.com/VinsRR/bhog/tree/arxiv-v1) | version 1 of the paper, with a Metropolis-Hastings search |
-| [October 2023](https://github.com/VinsRR/bhog/tree/2023-10-prediction) | prediction of the next node |
-| [2026](https://github.com/VinsRR/bhog/tree/arxiv-v2) | version 2 of the paper: much faster scoring, new searches, a package |
-
-[HISTORY.md](https://github.com/VinsRR/bhog/blob/main/HISTORY.md) tells the whole story.
 
 ## Credits
 
@@ -138,8 +132,7 @@ for [*Learning the Markov Order of Paths in Graphs*](https://doi.org/10.1145/348
 (ACM Web Conference 2022), published as
 [Bayesian Multi-Order Networks](https://doi.org/10.5281/zenodo.4809434): the container
 for paths, the constraints, the transition counts, and the multi-order network model
-with the selection of its order. [NOTICE](https://github.com/VinsRR/bhog/blob/main/NOTICE)
-lists the files.
+with the selection of its order. 
 
 The merge-split search is inspired by T. P. Peixoto,
 [*Merge-split Markov chain Monte Carlo for community detection*](https://doi.org/10.1103/PhysRevE.102.012305)
@@ -156,7 +149,6 @@ The merge-split search is inspired by T. P. Peixoto,
 }
 ```
 
-If you use the order selection without groups, please cite Petrović and Scholtes (2022).
 
 ## Development
 
@@ -164,10 +156,11 @@ If you use the order selection without groups, please cite Petrović and Scholte
 git clone https://github.com/VinsRR/bhog && cd bhog
 python -m pip install -e ".[dev]"
 python -m pytest
-ruff check src tests benchmarks
+ruff check src tests benchmarks examples
 ```
 
-The tests compare the fast scorer with a slow and direct computation, move by move.
+The tests compare the fast scorer with a slow and direct computation, move by move. One of
+them runs the notebook and compares what it prints with the results stored in it.
 
 ## License
 
